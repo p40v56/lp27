@@ -28,3 +28,26 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Wedding application
+- Keep the public landing independent of private wedding records; public HTML and social metadata must never disclose invitation data.
+- Store invitation access and group membership in Cloud with RLS; update contacts are not identities and must never grant access.
+- Reserve two numbered administrator slots in the protected roles table; administrative policies also require MFA assurance level 2.
+- Keep guest copy in a browser-safe locale dictionary, including separate Arabic-script and Latin-script Lebanese variants, for consistent direction handling.
+- Use the public /admin portal for sign-in and MFA setup only; fetch management data through authenticated server functions whose role and AAL2 checks precede every private query.
+- Generate emailed access codes with hosted Auth and deliver through the connected email provider only after the sender is verified and access-email sending is explicitly enabled; never generate custom OTPs or expose them in responses.
+- Record administrative event and setting changes with database audit triggers; clients may only read the audit log.
+- Temporary administrator email tests must use an explicitly configured single recipient and the provider's owner-only sender, without marking the official domain verified; this prevents test mode from enabling guest or announcement delivery.
+- Shared replies and plus-one registrations use transactional database functions with optimistic versions and row locks; concurrent recipients must choose before overwriting an answer.
+- Keep invitation permissions in every protected server function and RLS policy; public personal-link exchange hashes the bearer invitation token and uses hosted Auth to establish a session.
+- Sign photo URLs only after the caller's RLS-visible photo rows are selected; uploads use a private storage adapter boundary and validated image bytes.
+- Retain only seating data in device-local offline storage, tied to the signed-in identity; clear it on sign-out or failed online access revalidation.
+- Store group content, seating, delivery simulations and photo moderation in separate application tables with audit triggers; exports exclude authentication tokens and signed media URLs.
+- Create a complete invitation through an admin/AAL2-gated transactional database function, so a failed recipient or eligibility insert cannot leave a partial group.
+- Keep bearer invitation links in transient administrator dialog state only; regenerating a link revokes prior access, and changing a sign-in email clears the old identity and link.
+- Exchange each personal link once per mounted route and verify hosted Auth on a fresh nonpersistent client, never the shared privileged client, to prevent cross-guest session contamination.
+- Render private postcard artwork only from access-checked signed storage URLs and personalize text in browser-safe locale dictionaries; this keeps group data and original artwork out of public assets and previews.
+- Store per-person update contacts on wedding guests through a validated transactional RPC, mirror consented channels to group delivery contacts, and enforce a contact before saving guest replies; contact edits never change invitation identity.
+- Run music catalogue search through an authenticated server function whose provider credentials stay server-side, with the query and response mapping in a browser-safe module; without credentials the section keeps working through manual entry instead of exposing the provider.
+- Keep the couple's names, the wedding date, the venue and the reply deadline in the protected settings row, returned only by invitation-checked server functions; locale dictionaries and tests hold wording only, never these details or a real person's address.
+- Change one setting at a time through the partial settings action; never rewrite unrelated settings with defaults.

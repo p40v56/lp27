@@ -10,33 +10,154 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdminRouteImport } from './routes/admin'
+import { Route as ConfidentialiteRouteImport } from './routes/confidentialite'
+import { Route as InfosRouteImport } from './routes/infos'
+import { Route as InvitationRouteImport } from './routes/invitation'
+import { Route as ReponseRouteImport } from './routes/reponse'
+import { Route as LienTokenRouteImport } from './routes/lien.$token'
+import { Route as ApiPublicHooksResendRouteImport } from './routes/api/public/hooks/resend'
+import { Route as ApiPublicHooksWhatsappRouteImport } from './routes/api/public/hooks/whatsapp'
+import { Route as ApiPublicJobsSendsRouteImport } from './routes/api/public/jobs/sends'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfidentialiteRoute = ConfidentialiteRouteImport.update({
+  id: '/confidentialite',
+  path: '/confidentialite',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InfosRoute = InfosRouteImport.update({
+  id: '/infos',
+  path: '/infos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InvitationRoute = InvitationRouteImport.update({
+  id: '/invitation',
+  path: '/invitation',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReponseRoute = ReponseRouteImport.update({
+  id: '/reponse',
+  path: '/reponse',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LienTokenRoute = LienTokenRouteImport.update({
+  id: '/lien/$token',
+  path: '/lien/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicHooksResendRoute = ApiPublicHooksResendRouteImport.update({
+  id: '/api/public/hooks/resend',
+  path: '/api/public/hooks/resend',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicHooksWhatsappRoute = ApiPublicHooksWhatsappRouteImport.update({
+  id: '/api/public/hooks/whatsapp',
+  path: '/api/public/hooks/whatsapp',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicJobsSendsRoute = ApiPublicJobsSendsRouteImport.update({
+  id: '/api/public/jobs/sends',
+  path: '/api/public/jobs/sends',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
+  '/confidentialite': typeof ConfidentialiteRoute
+  '/infos': typeof InfosRoute
+  '/invitation': typeof InvitationRoute
+  '/reponse': typeof ReponseRoute
+  '/lien/$token': typeof LienTokenRoute
+  '/api/public/hooks/resend': typeof ApiPublicHooksResendRoute
+  '/api/public/hooks/whatsapp': typeof ApiPublicHooksWhatsappRoute
+  '/api/public/jobs/sends': typeof ApiPublicJobsSendsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
+  '/confidentialite': typeof ConfidentialiteRoute
+  '/infos': typeof InfosRoute
+  '/invitation': typeof InvitationRoute
+  '/reponse': typeof ReponseRoute
+  '/lien/$token': typeof LienTokenRoute
+  '/api/public/hooks/resend': typeof ApiPublicHooksResendRoute
+  '/api/public/hooks/whatsapp': typeof ApiPublicHooksWhatsappRoute
+  '/api/public/jobs/sends': typeof ApiPublicJobsSendsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
+  '/confidentialite': typeof ConfidentialiteRoute
+  '/infos': typeof InfosRoute
+  '/invitation': typeof InvitationRoute
+  '/reponse': typeof ReponseRoute
+  '/lien/$token': typeof LienTokenRoute
+  '/api/public/hooks/resend': typeof ApiPublicHooksResendRoute
+  '/api/public/hooks/whatsapp': typeof ApiPublicHooksWhatsappRoute
+  '/api/public/jobs/sends': typeof ApiPublicJobsSendsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/admin'
+    | '/confidentialite'
+    | '/infos'
+    | '/invitation'
+    | '/reponse'
+    | '/lien/$token'
+    | '/api/public/hooks/resend'
+    | '/api/public/hooks/whatsapp'
+    | '/api/public/jobs/sends'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/admin'
+    | '/confidentialite'
+    | '/infos'
+    | '/invitation'
+    | '/reponse'
+    | '/lien/$token'
+    | '/api/public/hooks/resend'
+    | '/api/public/hooks/whatsapp'
+    | '/api/public/jobs/sends'
+  id:
+    | '__root__'
+    | '/'
+    | '/admin'
+    | '/confidentialite'
+    | '/infos'
+    | '/invitation'
+    | '/reponse'
+    | '/lien/$token'
+    | '/api/public/hooks/resend'
+    | '/api/public/hooks/whatsapp'
+    | '/api/public/jobs/sends'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdminRoute: typeof AdminRoute
+  ConfidentialiteRoute: typeof ConfidentialiteRoute
+  InfosRoute: typeof InfosRoute
+  InvitationRoute: typeof InvitationRoute
+  ReponseRoute: typeof ReponseRoute
+  LienTokenRoute: typeof LienTokenRoute
+  ApiPublicHooksResendRoute: typeof ApiPublicHooksResendRoute
+  ApiPublicHooksWhatsappRoute: typeof ApiPublicHooksWhatsappRoute
+  ApiPublicJobsSendsRoute: typeof ApiPublicJobsSendsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +169,83 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/confidentialite': {
+      id: '/confidentialite'
+      path: '/confidentialite'
+      fullPath: '/confidentialite'
+      preLoaderRoute: typeof ConfidentialiteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/infos': {
+      id: '/infos'
+      path: '/infos'
+      fullPath: '/infos'
+      preLoaderRoute: typeof InfosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invitation': {
+      id: '/invitation'
+      path: '/invitation'
+      fullPath: '/invitation'
+      preLoaderRoute: typeof InvitationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reponse': {
+      id: '/reponse'
+      path: '/reponse'
+      fullPath: '/reponse'
+      preLoaderRoute: typeof ReponseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lien/$token': {
+      id: '/lien/$token'
+      path: '/lien/$token'
+      fullPath: '/lien/$token'
+      preLoaderRoute: typeof LienTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/hooks/resend': {
+      id: '/api/public/hooks/resend'
+      path: '/api/public/hooks/resend'
+      fullPath: '/api/public/hooks/resend'
+      preLoaderRoute: typeof ApiPublicHooksResendRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/hooks/whatsapp': {
+      id: '/api/public/hooks/whatsapp'
+      path: '/api/public/hooks/whatsapp'
+      fullPath: '/api/public/hooks/whatsapp'
+      preLoaderRoute: typeof ApiPublicHooksWhatsappRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/jobs/sends': {
+      id: '/api/public/jobs/sends'
+      path: '/api/public/jobs/sends'
+      fullPath: '/api/public/jobs/sends'
+      preLoaderRoute: typeof ApiPublicJobsSendsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdminRoute: AdminRoute,
+  ConfidentialiteRoute: ConfidentialiteRoute,
+  InfosRoute: InfosRoute,
+  InvitationRoute: InvitationRoute,
+  ReponseRoute: ReponseRoute,
+  LienTokenRoute: LienTokenRoute,
+  ApiPublicHooksResendRoute: ApiPublicHooksResendRoute,
+  ApiPublicHooksWhatsappRoute: ApiPublicHooksWhatsappRoute,
+  ApiPublicJobsSendsRoute: ApiPublicJobsSendsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

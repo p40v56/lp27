@@ -1,23 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { PublicPostcard } from "@/components/public-postcard";
+import garden from "@/assets/public-garden.asset.json";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
-  component: Index,
+  head: () => ({ meta: [
+    { title: "Invitation privée | Le jardin" },
+    { name: "description", content: "Un jardin à partager. Accès privé sur invitation." },
+    { property: "og:title", content: "Invitation privée | Le jardin" },
+    { property: "og:description", content: "Un jardin à partager. Accès privé sur invitation." },
+    { property: "og:type", content: "website" },
+    { property: "og:image", content: garden.url },
+    { name: "twitter:image", content: garden.url },
+    { name: "twitter:card", content: "summary_large_image" },
+    { name: "robots", content: "noindex, nofollow, noarchive" },
+  ] }),
+  component: PublicPostcard,
 });
-
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
-  return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
-  );
-}

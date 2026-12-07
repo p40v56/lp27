@@ -1,0 +1,3 @@
+import { createFileRoute } from '@tanstack/react-router';
+import { InvitationPage } from '@/components/guest-invitation';
+export const Route=createFileRoute('/invitation')({ssr:false,head:()=>({meta:[{title:'Votre espace | Invitation privée'},{name:'description',content:'Accès à votre invitation personnelle.'},{property:'og:title',content:'Votre espace | Invitation privée'},{property:'og:description',content:'Accès à votre invitation personnelle.'},{property:'og:type',content:'website'},{name:'twitter:card',content:'summary'},{name:'robots',content:'noindex, nofollow, noarchive'}]}),component:InvitationPage});
