@@ -21,7 +21,7 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: {} } }));
-vi.mock("@/lib/spotify.functions", () => ({ spotifyTrackSearch: vi.fn() }));
+vi.mock("@/lib/spotify.functions", () => ({ spotifyTrackSearch: vi.fn(), checkSpotify: vi.fn() }));
 vi.mock("@/lib/wedding.functions", () => ({
   guestInvitation: vi.fn(),
   updateGuestDetails: calls.details,
@@ -106,7 +106,7 @@ describe("Private invitation card", () => {
 
   it("keeps the deadline date together so the year never drops to its own line", () => {
     const { container } = page(<PrivateInvitation data={invitation} view="card" />);
-    expect(container.querySelector(".postcard-deadline")?.textContent).toBe(
+    expect(container.querySelector('[data-block="deadline"]')?.textContent).toBe(
       "Merci de confirmer votre présence avant le 30\u00A0décembre\u00A02030.",
     );
   });

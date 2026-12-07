@@ -17,13 +17,14 @@ import { ReplyDashboard, AuditLog } from './admin-replies';
 import { SettingsManager } from './admin-settings';
 import { ProgrammeManager } from './admin-programme';
 import { TravelManager, DressCodeManager } from './admin-pages';
+import { InvitationDesignManager } from './admin-invitation-design';
 import { SeatingManager } from './admin-seating';
 import { weddingManagement,manageWedding,type ManagementData,type ManageInput } from '@/lib/wedding.functions';
 import { guestText,downloadText } from '@/lib/wedding-rules';
 import type { WeddingLocale } from '@/lib/wedding-copy';
 const languageOptions=[{value:'fr',label:'Français'},{value:'en',label:'English'},{value:'ar',label:'لبناني · arabe'},{value:'ar-Latn',label:'Lebanese · latin'}];
 // Every tab whose content is rendered here. The dashboard reads this list, so a tab added below cannot be left blank.
-export const suiteTabs=['groups','settings','event','travel','dress','audit','replies','content','seating','photos','messages','exports'];
+export const suiteTabs=['groups','settings','card','event','travel','dress','audit','replies','content','seating','photos','messages','exports'];
 export function AdminWeddingSuite({tab}:{tab:string}) {
  const fetch=useServerFn(weddingManagement),save=useServerFn(manageWedding),cache=useQueryClient();
  const query=useQuery({queryKey:['wedding-management'],queryFn:()=>fetch()});
@@ -36,7 +37,7 @@ export function AdminWeddingSuite({tab}:{tab:string}) {
  {message&&<p role="status" className="mb-6 border-l-2 border-stationery-gold pl-4 text-sm">{message}</p>}
  {tab==='groups'&&<GroupManager data={data} act={act} run={input=>save({data:input})} busy={busy} preview={setPreview}/>}
  {tab==='settings'&&<SettingsManager data={data} act={act} busy={busy}/>}
- {tab==='event'&&<ProgrammeManager data={data} act={act} busy={busy}/>}{tab==='travel'&&<TravelManager data={data} act={act} busy={busy}/>}{tab==='dress'&&<DressCodeManager data={data} act={act} busy={busy}/>}
+ {tab==='event'&&<ProgrammeManager data={data} act={act} busy={busy}/>}{tab==='card'&&<InvitationDesignManager data={data} act={act} busy={busy}/>}{tab==='travel'&&<TravelManager data={data} act={act} busy={busy}/>}{tab==='dress'&&<DressCodeManager data={data} act={act} busy={busy}/>}
  {tab==='audit'&&<AuditLog data={data}/>}
  {tab==='replies'&&<ReplyDashboard data={data} preview={setPreview}/>}
  {tab==='content'&&<ContentManager data={data} act={act} busy={busy}/>}

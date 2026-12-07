@@ -7,6 +7,7 @@ import { isWeddingDay, mealCountLimit, mealNameLimit, readSettings, templateLang
 import { isProgrammeFile, momentAddressLimit, momentBodyLimit, momentTitleLimit, programmeImageLimit, programmeLimit, readProgramme, sortProgramme, validEventId, validMomentId, validMomentImage, validMomentTime } from './programme';
 import { plainText } from './rich-text';
 import { composeMail, mailLink, siteOrigin } from './mail';
+import { cardColors, cardFonts, cardLimits, readInvitationDesign, savedInvitationDesign } from './invitation-design';
 import { allRows, checked, deliverEmail, networkErrorCode, deliverWhatsApp, emailBlock, issuePersonalToken, messagePlan, processSend, recipientAccount, required, senderLine, sendingStatus, whatsappBlock, whatsappConnected, type Client } from './sending';
 import { dressImageLimit, isSiteFile, pageTextLimit, placeLimit, readDressCode, readTravel, shortTextLimit, stayLimit, validDressImage, validPageId, validStanding, validTravelImage, validWebsite } from './site-pages';
 import { invitationInput, recipientIdentityChanged } from './invitation-input';
@@ -36,6 +37,19 @@ async function photoUrls(client: Client, rows: Database['public']['Tables']['wed
   }));
 }
 const isGroupMessage=(path: string)=>path.startsWith('messages/');
+// The card's illustration is one file of the private storage, always at the same place.
+const invitationArtPath='invitation/chateau.webp';
+// A link to the illustration that expires. Without the file the link is empty and the card is shown
+// without its picture: a missing file must never keep a guest out of their invitation.
+async function invitationArtUrl() {
+  const {supabaseAdmin}=await import('@/integrations/supabase/client.server');
+  const art=await supabaseAdmin.storage.from('wedding-private').createSignedUrl(invitationArtPath,3600);
+  if(art.error) console.error(`Invitation illustration: ${art.error.message}`);
+  // Where the server and the browser reach the storage at different addresses, the link is rewritten for the browser; otherwise it is left as it is.
+  const serverAddress=(process.env['SUPABASE_URL']??'').replace(/\/+$/,''),browserAddress=(import.meta.env['VITE_SUPABASE_URL']??'').replace(/\/+$/,'');
+  const signed=art.data?.signedUrl??'';
+  return signed&&serverAddress&&browserAddress?signed.replace(serverAddress,browserAddress):signed;
+}
 // Imported programme pictures are private files: each reader receives a link that expires.
 async function programmeImageUrls(images: string[]) {
   const paths=[...new Set(images.filter(isSiteFile))];
@@ -96,14 +110,7 @@ export const guestInvitation = createServerFn({method:'POST'}).middleware([requi
     const {supabaseAdmin}=await import('@/integrations/supabase/client.server');
     const settings=required(checked(await supabaseAdmin.from('wedding_settings').select('values').single()));
     const config=readSettings(settings.values);
-    // The card's illustration is a file of the private storage. Without it the card is shown without
-    // its picture: a missing file must never keep a guest out of their invitation.
-    const art=await supabaseAdmin.storage.from('wedding-private').createSignedUrl('invitation/chateau.webp',3600);
-    if(art.error) console.error(`Invitation illustration: ${art.error.message}`);
-    // Where the server and the browser reach the storage at different addresses, the link is rewritten for the browser; otherwise it is left as it is.
-    const serverAddress=(process.env['SUPABASE_URL']??'').replace(/\/+$/,''),browserAddress=(import.meta.env['VITE_SUPABASE_URL']??'').replace(/\/+$/,'');
-    const signedArt=art.data?.signedUrl??'';
-    const postcardUrl=signedArt&&serverAddress&&browserAddress?signedArt.replace(serverAddress,browserAddress):signedArt;
+    const postcardUrl=await invitationArtUrl();
     // Names, date, venue and deadline are private: they are read here, after the
     // invitation check, and never placed in public pages or the code bundle.
     // The programme is private too. Hidden moments stay with the administrators.
@@ -127,7 +134,7 @@ export const guestInvitation = createServerFn({method:'POST'}).middleware([requi
     const travel={saved:!!savedValues&&typeof savedValues==='object'&&!Array.isArray(savedValues)&&'travel' in savedValues,intro:savedTravel.intro,places:savedTravel.places.map(p=>({...p,imageUrl:pageImages[p.image]??''})),stays:savedTravel.stays.map(s=>({...s,imageUrl:pageImages[s.image]??''}))};
     const dressCode=savedDress.published?{body:savedDress.body,images:savedDress.images.map(image=>({image,url:pageImages[image]??''}))}:null;
     const guestSettings={seatPositions:config.seatingPublished?readSeatPositions(settings.values):{},seatingPublished:config.seatingPublished,seatingDate:config.seatingDate,weddingDay:isWeddingDay(config),defaultLanguage:config.defaultLanguage,coupleNames:config.coupleNames,weddingDate:config.weddingDate,weddingVenue:config.weddingVenue,rsvpDeadline:config.rsvpDeadline,songCutoff:config.songCutoff,mealOptions:config.mealOptions,songRequired:config.songRequired,rsvpOpen:config.rsvpOpen};
-    return {viewerId:context.userId,postcardUrl,recipient,group:required(checked(group)),guests:ownGuests,events:ownEvents,eligibility:ownEligibility.filter(e=>ownEvents.some(v=>v.id===e.event_id)),responses:checked(responses) ?? [],songs:checked(songs) ?? [],contacts:checked(contacts) ?? [],slots:checked(slots) ?? [],sections:checked(sections) ?? [],tables:checked(tables) ?? [],seats:checked(seats) ?? [],photos:await photoUrls(client,ownRows.filter(row=>!isGroupMessage(row.storage_path))),settings:guestSettings,programme,groupMessage,noMealEvents,songEvents,travel,dressCode};
+    return {viewerId:context.userId,postcardUrl,invitationDesign:savedInvitationDesign(settings.values),recipient,group:required(checked(group)),guests:ownGuests,events:ownEvents,eligibility:ownEligibility.filter(e=>ownEvents.some(v=>v.id===e.event_id)),responses:checked(responses) ?? [],songs:checked(songs) ?? [],contacts:checked(contacts) ?? [],slots:checked(slots) ?? [],sections:checked(sections) ?? [],tables:checked(tables) ?? [],seats:checked(seats) ?? [],photos:await photoUrls(client,ownRows.filter(row=>!isGroupMessage(row.storage_path))),settings:guestSettings,programme,groupMessage,noMealEvents,songEvents,travel,dressCode};
   });
 export type InvitationData = Awaited<ReturnType<typeof guestInvitation>>;
 
@@ -173,9 +180,10 @@ export const weddingManagement = createServerFn({method:'POST'}).middleware([req
     c.from('invitation_groups').select('*').order('display_name'),c.from('wedding_guests').select('*').order('name'),c.from('invitation_recipients').select('id,group_id,name,sign_in_email,recipient_slot,preferred_language,revoked_at,user_id'),c.from('wedding_events').select('*'),allRows((from,to)=>c.from('event_eligibility').select('*').order('guest_id').order('event_id').range(from,to)),allRows((from,to)=>c.from('wedding_responses').select('*').order('id').range(from,to)),allRows((from,to)=>c.from('wedding_songs').select('*').order('id').range(from,to)),c.from('wedding_contacts').select('*'),c.from('wedding_plus_ones').select('*'),c.from('wedding_sections').select('*').order('position'),c.from('wedding_tables').select('*'),c.from('wedding_seats').select('*'),c.from('wedding_photos').select('*').order('created_at',{ascending:false}),c.from('wedding_sends').select('*').order('created_at',{ascending:false}),allRows((from,to)=>c.from('wedding_deliveries').select('*').order('id').range(from,to)),c.from('wedding_settings').select('values').single(),c.from('wedding_audit_log').select('*').order('recorded_at',{ascending:false}).limit(300),
   ]);
   const savedSettings=required(checked(settings)).values;
+  const postcardUrl=await invitationArtUrl();
   const allPhotos=checked(photos)??[];
   const groupMessages=allPhotos.filter(row=>isGroupMessage(row.storage_path)).map(row=>({groupId:row.group_id,text:row.caption,savedAt:row.created_at}));
-  return {groups:checked(groups)??[],guests:checked(guests)??[],recipients:checked(recipients)??[],events:checked(events)??[],eligibility,responses,songs,contacts:checked(contacts)??[],slots:checked(slots)??[],sections:checked(sections)??[],tables:checked(tables)??[],seats:checked(seats)??[],photos:await photoUrls(c,allPhotos.filter(row=>!isGroupMessage(row.storage_path))),groupMessages,sends:checked(sends)??[],deliveries,settings:savedSettings,sendingStatus:sendingStatus(),programmeImages:await programmeImageUrls([...readProgramme(savedSettings).map(m=>m.image),...readTravel(savedSettings).places.map(p=>p.image),...readTravel(savedSettings).stays.map(x=>x.image),...readDressCode(savedSettings).images]),audit:checked(audit)??[]};
+  return {postcardUrl,groups:checked(groups)??[],guests:checked(guests)??[],recipients:checked(recipients)??[],events:checked(events)??[],eligibility,responses,songs,contacts:checked(contacts)??[],slots:checked(slots)??[],sections:checked(sections)??[],tables:checked(tables)??[],seats:checked(seats)??[],photos:await photoUrls(c,allPhotos.filter(row=>!isGroupMessage(row.storage_path))),groupMessages,sends:checked(sends)??[],deliveries,settings:savedSettings,sendingStatus:sendingStatus(),programmeImages:await programmeImageUrls([...readProgramme(savedSettings).map(m=>m.image),...readTravel(savedSettings).places.map(p=>p.image),...readTravel(savedSettings).stays.map(x=>x.image),...readDressCode(savedSettings).images]),audit:checked(audit)??[]};
 });
 export type ManagementData=Awaited<ReturnType<typeof weddingManagement>>;
 export const createGuestInvitation = createServerFn({method:'POST'}).middleware([requireSupabaseAuth])
@@ -190,6 +198,11 @@ export const createGuestInvitation = createServerFn({method:'POST'}).middleware(
    return z.object({groupId:uuid,recipientId:uuid}).parse(result);
  });
 const textMap=z.partialRecord(locales,z.string().max(20000));
+// The blocks of the invitation card, as the design editor sends them.
+const cardFontNames=Object.keys(cardFonts) as [keyof typeof cardFonts,...(keyof typeof cardFonts)[]];
+const cardColorNames=Object.keys(cardColors) as [keyof typeof cardColors,...(keyof typeof cardColors)[]];
+const cardText=z.partialRecord(locales,z.string().max(cardLimits.text));
+const cardCommon={id:z.string().regex(/^[a-z0-9-]{1,40}$/),visible:z.boolean(),space:z.number().int().min(cardLimits.space[0]).max(cardLimits.space[1]),align:z.enum(['start','center','end'])};
 const dateOrEmpty=z.string().refine(v=>v===''||!!validDate(v),'Date invalide.');
 const shortMap=z.partialRecord(locales,z.string().max(shortTextLimit)), richMap=z.partialRecord(locales,z.string().max(pageTextLimit));
 const settingKeys={coupleNames:'couple_names',weddingDate:'wedding_date',weddingVenue:'wedding_venue',weddingTimeZone:'wedding_time_zone',rsvpDeadline:'rsvp_deadline',songCutoff:'song_cutoff',mealOptions:'meal_options',songRequired:'song_required',rsvpOpen:'rsvp_enabled',seatingPublished:'seating_published',seatingDate:'seating_date',weddingDayMode:'wedding_day_mode',defaultLanguage:'default_language',senderEmail:'sender_email',senderName:'sender_name',sendingEnabled:'sending_enabled',accessEmailEnabled:'access_email_enabled',whatsappTemplate:'whatsapp_template',whatsappLanguages:'whatsapp_languages',whatsappEnabled:'whatsapp_enabled',adminTwoStep:'admin_two_step'} as const;
@@ -212,6 +225,12 @@ const manageSchema = z.discriminatedUnion('kind',[
     z.object({kind:z.literal('deleteGuest'),id:uuid}),
     // "Travel and stay": the places of the day and where to sleep. Saved whole, every field optional.
     z.object({kind:z.literal('travel'),intro:richMap,places:z.array(z.object({id:z.string().refine(validPageId,'Identifiant invalide.'),name:shortMap,address:z.string().trim().max(shortTextLimit),schedule:shortMap,parking:shortMap,notes:richMap,image:z.string().max(60).refine(validTravelImage,'Image invalide.')})).max(placeLimit),stays:z.array(z.object({id:z.string().refine(validPageId,'Identifiant invalide.'),name:z.string().trim().max(shortTextLimit),image:z.string().max(60).refine(validTravelImage,'Image invalide.'),website:z.string().trim().max(300).refine(validWebsite,'Le site web doit commencer par https:// ou http://.'),address:z.string().trim().max(shortTextLimit),standing:z.string().refine(validStanding,'Standing invalide.'),price:z.string().trim().max(60),rooms:z.string().trim().max(60),notes:richMap})).max(stayLimit)}),
+    z.object({kind:z.literal('invitationDesign'),blocks:z.array(z.discriminatedUnion('kind',[
+      z.object({kind:z.literal('text'),...cardCommon,text:cardText,font:z.enum(cardFontNames),size:z.number().int().min(cardLimits.size[0]).max(cardLimits.size[1]),color:z.enum(cardColorNames),uppercase:z.boolean(),italic:z.boolean(),bold:z.boolean()}),
+      z.object({kind:z.literal('image'),...cardCommon,width:z.number().int().min(cardLimits.imageWidth[0]).max(cardLimits.imageWidth[1])}),
+      z.object({kind:z.literal('rule'),...cardCommon,width:z.number().int().min(cardLimits.ruleWidth[0]).max(cardLimits.ruleWidth[1])}),
+      z.object({kind:z.literal('button'),...cardCommon,text:cardText}),
+    ])).min(1).max(cardLimits.blocks)}),
     z.object({kind:z.literal('dressCode'),published:z.boolean(),body:richMap,images:z.array(z.string().max(60).refine(validDressImage,'Image invalide.')).max(dressImageLimit)}),
     // The whole programme is saved at once, in the order the administrators see it.
     z.object({kind:z.literal('programme'),moments:z.array(z.object({id:z.string().refine(validMomentId,'Identifiant invalide.'),date:dateOrEmpty,time:z.string().refine(validMomentTime,'Heure invalide.'),title:z.partialRecord(locales,z.string().max(momentTitleLimit)),body:z.partialRecord(locales,z.string().max(momentBodyLimit)),image:z.string().max(60).refine(validMomentImage,'Image invalide.'),address:z.string().trim().max(momentAddressLimit),published:z.boolean(),rsvp:z.boolean(),meal:z.boolean(),dance:z.boolean(),calendar:z.boolean(),eventId:z.string().refine(validEventId,'Événement invalide.')})).max(programmeLimit)}),
@@ -346,6 +365,13 @@ export const manageWedding = createServerFn({method:'POST'}).middleware([require
       for(const event of events) if(event.published&&!asked.has(event.id)) checked(await c.from('wedding_events').update({published:false}).eq('id',event.id));
       checked(await c.from('wedding_settings').update({values:{...obj,programme:moments}}).eq('id',true));
       await removeUnusedFiles('programme',moments.map(m=>m.image));
+    }
+    if(data.kind==='invitationDesign') {
+      if(new Set(data.blocks.map(b=>b.id)).size!==data.blocks.length) throw new Error('Deux éléments de la carte portent le même identifiant.');
+      const current=required(checked(await c.from('wedding_settings').select('values').single())).values;
+      const obj=current && typeof current==='object' && !Array.isArray(current)?current:{};
+      // Stored as read back: one illustration, one reply link, nothing unreadable.
+      checked(await c.from('wedding_settings').update({values:{...obj,invitation_design:readInvitationDesign({blocks:data.blocks})}}).eq('id',true));
     }
     if(data.kind==='travel'||data.kind==='dressCode') {
       const current=required(checked(await c.from('wedding_settings').select('values').single())).values;
@@ -545,6 +571,20 @@ export const uploadProgrammeImage=createServerFn({method:'POST'}).middleware([re
    checked(await supabaseAdmin.storage.from('wedding-private').upload(path,bytes,{contentType:data.type}));
    const urls=await programmeImageUrls([path]);
    return {path,url:urls[path]??''};
+ });
+
+// Replaces the illustration of the invitation card. The file always keeps the same place, so every
+// invitation shows the new picture at once.
+export const uploadInvitationArt=createServerFn({method:'POST'}).middleware([requireSupabaseAuth])
+ .inputValidator((input:unknown)=>z.object({type:z.enum(['image/jpeg','image/png','image/webp']),base64:z.string().max(7*1024*1024)}).parse(input))
+ .handler(async({data,context})=>{
+   await assertAdmin(context.supabase);
+   const {bytes,genuine}=pictureBytes(data.type,data.base64);
+   if(!bytes.length||bytes.length>programmeImageLimit) throw new Error('Image trop volumineuse : 5 Mo maximum.');
+   if(!genuine) throw new Error('Le fichier ne correspond pas à une image JPEG, PNG ou WebP.');
+   const {supabaseAdmin}=await import('@/integrations/supabase/client.server');
+   checked(await supabaseAdmin.storage.from('wedding-private').upload(invitationArtPath,bytes,{contentType:data.type,upsert:true}));
+   return {url:await invitationArtUrl()};
  });
 
 // A written memory or anecdote, kept beside the group's photos: the text is the caption,

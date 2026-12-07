@@ -51,7 +51,7 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: {} } }));
-vi.mock("@/lib/spotify.functions", () => ({ spotifyTrackSearch: vi.fn() }));
+vi.mock("@/lib/spotify.functions", () => ({ spotifyTrackSearch: vi.fn(), checkSpotify: vi.fn() }));
 vi.mock("@/lib/admin.functions", () => ({ adminOverview: () => Promise.resolve(overview) }));
 vi.mock("@/lib/wedding.functions", () => ({
   weddingManagement: () => Promise.resolve(management),
@@ -76,6 +76,7 @@ vi.mock("@/lib/wedding.functions", () => ({
   shareMemoryNote: vi.fn(),
   uploadWeddingPhoto: vi.fn(),
   uploadProgrammeImage: vi.fn(),
+  uploadInvitationArt: vi.fn(),
 }));
 
 afterEach(cleanup);
@@ -95,6 +96,7 @@ describe("Administrators' tabs", () => {
     const tabs = within(menu).getAllByRole("button");
     expect(tabs.map((tab) => tab.textContent)).toContain("Venir et séjourner");
     expect(tabs.map((tab) => tab.textContent)).toContain("Dress code");
+    expect(tabs.map((tab) => tab.textContent)).toContain("Invitation");
     for (const tab of tabs) {
       fireEvent.click(tab);
       // Each tab brings at least one section title of its own below the menu.

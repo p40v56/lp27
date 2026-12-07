@@ -18,6 +18,7 @@ vi.mock("@/lib/wedding.functions", () => ({
   issueInvitation: calls.issue,
 }));
 const data: ManagementData = {
+  postcardUrl: "",
   groups: [],
   guests: [],
   recipients: [],

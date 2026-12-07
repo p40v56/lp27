@@ -36,7 +36,7 @@ vi.mock("@/lib/wedding.functions", () => ({
   uploadWeddingPhoto: calls.upload,
   saveGroupMessage: calls.groupNote,
 }));
-vi.mock("@/lib/spotify.functions", () => ({ spotifyTrackSearch: calls.search }));
+vi.mock("@/lib/spotify.functions", () => ({ spotifyTrackSearch: calls.search, checkSpotify: vi.fn() }));
 
 const group = "10000000-0000-4000-8000-000000000001";
 const camille = "20000000-0000-4000-8000-000000000001";
