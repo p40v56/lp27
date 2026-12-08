@@ -2,11 +2,7 @@
 // the mail service and WhatsApp reporting what became of a message, and the
 // scheduled job that sends what is waiting. Each proves who is calling before
 // anything is read or written; the caller hands in the server's database access.
-import {
-  readMailEvent,
-  readWhatsAppEvents,
-  verifyMailSignature,
-} from "./delivery-events";
+import { readMailEvent, readWhatsAppEvents, verifyMailSignature } from "./delivery-events";
 import { verifyWebhookRequest } from "@lovable.dev/webhooks-js";
 import { recordDeliveryChange, recordWhatsAppStops, runDueSends, type Client } from "./sending";
 
@@ -78,6 +74,26 @@ export async function handleWhatsAppHook(request: Request, access: Access) {
     await recordWhatsAppStops(client, stops);
   }
   return plain("ok");
+}
+
+/** A scheduler key shorter than this is refused: it must be long enough not to be guessed. */
+export const jobKeyLength = 32;
+
+/**
+ * True when a request carries the key chosen for the site's own scheduler, as
+ * "Authorization: Bearer <key>". The platform's own scheduler key cannot be read
+ * by anyone, so a scheduler set up outside the platform needs a key of its own.
+ */
+export async function carriesJobKey(request: Request, key: string) {
+  const token = /^Bearer ([^\s,]+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
+  if (key.length < jobKeyLength || !token) return false;
+  // Compared as digests, so that the time taken says nothing about the key.
+  const digest = async (value: string) =>
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+  const [given, expected] = await Promise.all([digest(token), digest(key)]);
+  let difference = 0;
+  for (let i = 0; i < expected.length; i++) difference |= (given[i] ?? 0) ^ (expected[i] ?? 0);
+  return difference === 0;
 }
 
 /** The scheduled job: sends what is programmed and due, and carries on what is waiting. */

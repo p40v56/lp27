@@ -22,6 +22,7 @@ import {
 } from "@/lib/sending";
 import {
   handleMailHook,
+  carriesJobKey,
   handleSendsJob,
   handleWhatsAppHook,
 } from "@/lib/notifications";
@@ -181,12 +182,7 @@ const signedWhatsApp = (body: string, secret = "cle-whatsapp", at = Date.now()) 
   };
 };
 
-const secrets = [
-  "LOVABLE_API_KEY",
-  "RESEND_API_KEY",
-  "RESEND_WEBHOOK_SECRET",
-  "WHATSAPP_API_KEY",
-];
+const secrets = ["LOVABLE_API_KEY", "RESEND_API_KEY", "RESEND_WEBHOOK_SECRET", "WHATSAPP_API_KEY"];
 
 beforeEach(() => {
   // The test page's own crypto has no signing; the server's has.
@@ -1004,6 +1000,23 @@ describe("The addresses the services call", () => {
     );
     expect(tables.wedding_deliveries[0]).toMatchObject({ status: "delivered" });
     expect(tables.wedding_contacts.map((c) => c.opted_out)).toEqual([true, false]);
+  });
+
+  it("lets the site's own scheduler in with its key, and nobody else", async () => {
+    const key = "k".repeat(40);
+    const call = (authorization?: string) =>
+      new Request("https://site.example/api/public/jobs/sends", {
+        method: "POST",
+        ...(authorization ? { headers: { authorization } } : {}),
+      });
+    expect(await carriesJobKey(call(`Bearer ${key}`), key)).toBe(true);
+    expect(await carriesJobKey(call(`Bearer ${key}x`), key)).toBe(false);
+    expect(await carriesJobKey(call(`Bearer ${key.slice(1)}`), key)).toBe(false);
+    expect(await carriesJobKey(call(key), key)).toBe(false);
+    expect(await carriesJobKey(call(), key)).toBe(false);
+    // No key set, or one too short to be safe: nothing opens the job this way.
+    expect(await carriesJobKey(call("Bearer "), "")).toBe(false);
+    expect(await carriesJobKey(call("Bearer court"), "court")).toBe(false);
   });
 
   it("runs the scheduled job only for a caller the scheduler's check lets through", async () => {

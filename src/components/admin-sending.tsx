@@ -354,7 +354,7 @@ function Connections({ data }: { data: ManagementData }) {
   const rows = [
     {
       done: status?.job === true,
-      yes: "Tâche planifiée : clé présente",
+      yes: "Tâche planifiée : clé du planificateur présente",
       no: "Tâche planifiée : pas encore en place (les messages programmés ne partiraient pas)",
       address: "/api/public/jobs/sends",
     },

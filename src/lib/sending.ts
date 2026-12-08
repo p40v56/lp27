@@ -211,7 +211,8 @@ export function sendingStatus() {
     whatsapp: whatsappConnected(),
     // Lovable signs what it passes on with the connection's key: with it, every notification is checked.
     whatsappTracking: has("WHATSAPP_API_KEY"),
-    job: has("LOVABLE_CRON_SECRET"),
+    // The platform's scheduler does not call this project: only the site's own scheduler, with its own key, does.
+    job: (process.env["SENDS_JOB_KEY"] ?? "").length >= 32,
   };
 }
 
