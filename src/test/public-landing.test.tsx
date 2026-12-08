@@ -13,7 +13,10 @@ vi.stubGlobal(
 );
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
-vi.mock("@/lib/wedding.functions", () => ({ requestGuestCode: vi.fn() }));
+vi.mock("@/lib/wedding.functions", () => ({
+  requestGuestCode: vi.fn(),
+  verifyGuestPhoneCode: vi.fn(),
+}));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: {} } }));
 
 afterEach(cleanup);

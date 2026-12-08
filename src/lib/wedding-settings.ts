@@ -40,6 +40,16 @@ export type WeddingSettings = {
   /** WhatsApp messages leave on their own; off, an administrator writes them by hand. */
   whatsappEnabled: boolean;
   /**
+   * Name of the authentication template approved by WhatsApp, the one that carries a
+   * sign-in code. Another template than the one of the messages: WhatsApp accepts a
+   * code only in a template of its "authentication" category.
+   */
+  codeTemplate: string;
+  /** Guests and administrators may ask for their sign-in code on WhatsApp. */
+  phoneCodes: boolean;
+  /** For each administrator's account, the number their sign-in code may be sent to. */
+  adminPhones: Record<string, string>;
+  /**
    * Administrators confirm their sign-in with a second step (a code from an
    * authenticator app). On unless it was switched off on purpose.
    */
@@ -92,6 +102,19 @@ export function templateLanguageFor(
     settings.whatsappLanguages[settings.defaultLanguage] ||
     siteLocales.map((key) => settings.whatsappLanguages[key]).find(Boolean) ||
     ""
+  );
+}
+
+/** Account → number, keeping only what reads as an account id and an international number. */
+function phoneBook(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).filter(
+      (entry): entry is [string, string] =>
+        /^[0-9a-f-]{36}$/i.test(entry[0]) &&
+        typeof entry[1] === "string" &&
+        /^\+\d{6,15}$/.test(entry[1]),
+    ),
   );
 }
 
@@ -164,6 +187,9 @@ export function readSettings(values: unknown): WeddingSettings {
     whatsappLanguages: templateLanguages(source["whatsapp_languages"]),
     whatsappVerified: source["whatsapp_verified"] === true,
     whatsappEnabled: source["whatsapp_enabled"] === true,
+    codeTemplate: validTemplateName(source["whatsapp_code_template"]),
+    phoneCodes: source["phone_codes_enabled"] === true,
+    adminPhones: phoneBook(source["admin_phones"]),
     adminTwoStep: source["admin_two_step"] !== false,
     contactLinks: source["contact_links"] !== false,
   };

@@ -49,31 +49,37 @@ describe("Who a reminder is written to", () => {
 
   it("writes to each person who owes a reply at what that person gave", () => {
     expect(told(base(["p2", "p3"]))).toEqual({
-      "alex@example.com": "sa réponse",
-      "+33611111111": "sa réponse",
+      "alex@example.com": "sa réponse [écrit à Alex Exemple]",
+      "+33611111111": "sa réponse [écrit à Sam Exemple]",
     });
   });
 
   it("tells the group's first recipient about those who gave nothing", () => {
     // The first recipient has answered: thanked, then told who is missing.
     expect(told(base(["p4", "p5"]))).toEqual({
-      "camille@example.com": "Noa Exemple, Lou Exemple [a répondu] [sans coordonnées]",
+      "camille@example.com":
+        "Noa Exemple, Lou Exemple [a répondu] [sans coordonnées] [écrit à Camille Exemple]",
     });
     // The first recipient owes a reply too: both are said in one message.
     expect(told(base(["p1", "p4", "p5"]))).toEqual({
-      "camille@example.com": "sa réponse, Noa Exemple, Lou Exemple [sans coordonnées]",
+      "camille@example.com":
+        "sa réponse, Noa Exemple, Lou Exemple [sans coordonnées] [écrit à Camille Exemple]",
     });
     // Only the first recipient is missing: nothing about anyone else.
-    expect(told(base(["p1"]))).toEqual({ "camille@example.com": "sa réponse" });
+    expect(told(base(["p1"]))).toEqual({
+      "camille@example.com": "sa réponse [écrit à Camille Exemple]",
+    });
   });
 
   it("never writes to someone whose reply is in and who has nobody to answer for", () => {
-    expect(told(base(["p2"]))).toEqual({ "alex@example.com": "sa réponse" });
+    expect(told(base(["p2"]))).toEqual({
+      "alex@example.com": "sa réponse [écrit à Alex Exemple]",
+    });
   });
 
   it("counts additional places still to confirm for the first recipient", () => {
     expect(told(base([], { missing: [{ groupId: g, guestIds: [], places: 2 }] }))).toEqual({
-      "camille@example.com": "2 place(s) supplémentaire(s)",
+      "camille@example.com": "2 place(s) supplémentaire(s) [écrit à Camille Exemple]",
     });
   });
 
@@ -83,7 +89,8 @@ describe("Who a reminder is written to", () => {
       { ...agreed("+33611111111"), opted_out: true },
     ])
       expect(told(base(["p3"], { contacts: [contact] }))).toEqual({
-        "camille@example.com": "Sam Exemple [a répondu] [sans coordonnées]",
+        "camille@example.com":
+          "Sam Exemple [a répondu] [sans coordonnées] [écrit à Camille Exemple]",
       });
     // An address that asked to receive nothing more is not written to either.
     expect(
@@ -100,18 +107,21 @@ describe("Who a reminder is written to", () => {
           ],
         }),
       ),
-    ).toEqual({ "camille@example.com": "Alex Exemple [a répondu] [sans coordonnées]" });
+    ).toEqual({
+      "camille@example.com":
+        "Alex Exemple [a répondu] [sans coordonnées] [écrit à Camille Exemple]",
+    });
   });
 
   it("only uses the channels asked for", () => {
     // By e-mail only, Sam's number does not count: the first recipient is told.
     expect(told(base(["p2", "p3"], { channels: ["email"] }))).toEqual({
-      "alex@example.com": "sa réponse",
-      "camille@example.com": "Sam Exemple [a répondu] [sans coordonnées]",
+      "alex@example.com": "sa réponse [écrit à Alex Exemple]",
+      "camille@example.com": "Sam Exemple [a répondu] [sans coordonnées] [écrit à Camille Exemple]",
     });
     // By WhatsApp only, the first recipient has no number: only Sam can be written to.
     expect(told(base(["p2", "p3"], { channels: ["whatsapp"] }))).toEqual({
-      "+33611111111": "sa réponse",
+      "+33611111111": "sa réponse [écrit à Sam Exemple]",
     });
   });
 
@@ -130,12 +140,13 @@ describe("Who a reminder is written to", () => {
     // By address, whatever the names: the reader of that address is that guest.
     const byAddress = [guest("p1", "Cam", "CAMILLE@example.com"), guest("p2", "Alex Exemple")];
     expect(told(base(["p1", "p2"], { guests: byAddress }))).toEqual({
-      "camille@example.com": "sa réponse, Alex Exemple [sans coordonnées]",
+      "camille@example.com": "sa réponse, Alex Exemple [sans coordonnées] [écrit à Cam]",
     });
     // By name, without minding capitals, accents or spaces.
     const byName = [guest("p1", "  camille   EXEMPLÉ "), guest("p2", "Alex Exemple")];
     expect(told(base(["p2"], { guests: byName }))).toEqual({
-      "camille@example.com": "Alex Exemple [a répondu] [sans coordonnées]",
+      "camille@example.com":
+        "Alex Exemple [a répondu] [sans coordonnées] [écrit à camille EXEMPLÉ]",
     });
     // Not among the guests at all: told who is missing, without a word about a reply of their own.
     const absent = [guest("p2", "Alex Exemple")];
@@ -155,8 +166,8 @@ describe("Who a reminder is written to", () => {
     expect(groupReferent(recipients, g)).toBe(owner);
     expect(groupReferent(recipients, "ailleurs")).toBeUndefined();
     expect(told(base(["p2", "p4"], { recipients }))).toEqual({
-      "alex.signin@example.com": "sa réponse",
-      "camille@example.com": "Noa Exemple [a répondu] [sans coordonnées]",
+      "alex.signin@example.com": "sa réponse [écrit à Alex Exemple]",
+      "camille@example.com": "Noa Exemple [a répondu] [sans coordonnées] [écrit à Camille Exemple]",
     });
   });
 
@@ -175,8 +186,8 @@ describe("Who a reminder is written to", () => {
         contacts: [],
       }),
     ).toEqual({
-      "camille@example.com": "Noa Exemple [a répondu] [sans coordonnées]",
-      "dana@example.com": "sa réponse",
+      "camille@example.com": "Noa Exemple [a répondu] [sans coordonnées] [écrit à Camille Exemple]",
+      "dana@example.com": "sa réponse [écrit à Dana Autre]",
     });
   });
 });

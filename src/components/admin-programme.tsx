@@ -27,6 +27,7 @@ import {
   programmeImageLimit,
   programmeLimit,
   readProgramme,
+  replyLabel,
   replyNameLimit,
   sortProgramme,
   type ProgrammeMoment,
@@ -389,24 +390,35 @@ export function ProgrammeManager({
                 pas venir »)
               </label>
               {moment.rsvp && (
-                <div className="ms-7 max-w-md">
-                  <Field label="Nom de ce choix dans la réponse des invités">
-                    <Input
-                      dir={direction}
-                      value={moment.replyName[locale] ?? ""}
-                      maxLength={replyNameLimit}
-                      placeholder={guestText(moment.title, locale, "fr")}
-                      onChange={(e) =>
-                        change({ replyName: { ...moment.replyName, [locale]: e.target.value } })
-                      }
-                    />
-                  </Field>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                <fieldset className="ms-7 max-w-2xl">
+                  <legend className="text-sm">Nom de ce choix dans la réponse des invités</legend>
+                  <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                    {languages.map((language) => (
+                      <label key={language.value} className="grid gap-1 text-xs">
+                        <span className="text-muted-foreground">{language.label}</span>
+                        <Input
+                          aria-label={`Nom de ce choix · ${language.label}`}
+                          dir={language.value === "ar" ? "rtl" : "ltr"}
+                          value={moment.replyName[language.value as WeddingLocale] ?? ""}
+                          maxLength={replyNameLimit}
+                          placeholder={replyLabel(moment)[language.value as WeddingLocale] ?? ""}
+                          onChange={(e) =>
+                            change({
+                              replyName: { ...moment.replyName, [language.value]: e.target.value },
+                            })
+                          }
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-muted-foreground">
                     Un nom court, par exemple « Repas » : c’est lui que l’invité coche s’il ne vient
-                    qu’à une partie. Vide, le titre du moment est repris. Il suit la langue choisie
-                    plus haut ; une langue vide reprend le français.
+                    qu’à une partie. Tout vide, le titre du moment est repris. Une langue laissée
+                    vide affiche ce qui est écrit en gris : la traduction du nom court lorsque c’est
+                    un mot courant (Église, Cocktail, Repas, Dîner, Soirée…), sinon le titre du
+                    moment dans cette langue. Écrivez dans la case pour le remplacer.
                   </p>
-                </div>
+                </fieldset>
               )}
               {moment.rsvp && (
                 <label className="ms-7 flex items-center gap-3 text-sm">

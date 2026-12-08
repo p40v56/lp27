@@ -2,7 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { adminCodeSenders } from "@/lib/admin-policy";
-import { allRows, deliverEmail, networkErrorCode } from "@/lib/sending";
+import { allRows, codeSession, deliverEmail, deliverWhatsApp, networkErrorCode, whatsappConnected } from "@/lib/sending";
+import { adminForNumber, codeTooSoon, phoneCodeBlock, phoneNumber } from "@/lib/sign-in";
+import { readSettings, templateLanguageFor } from "@/lib/wedding-settings";
 
 export const adminIdentity = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -34,7 +36,10 @@ export const adminOverview = createServerFn({ method: "POST" })
       context.supabase.from("wedding_plus_ones").select("state,guest_id"),
     ]);
     for (const result of [groups, guests, events, settings, roles, audit, slots]) if (result.error) throw new Error(result.error.message);
-    return { groups: groups.data ?? [], guests: guests.data ?? [], events: events.data ?? [], settings: settings.data?.values ?? {}, roles: roles.data ?? [], audit: audit.data ?? [], responses, slots: slots.data ?? [], services: {
+    // How many administrators there are: a number only, read past the rule that shows each their own role.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admins = await supabaseAdmin.from("user_roles").select("user_id", { count: "exact", head: true }).eq("role", "admin");
+    return { adminCount: admins.error ? undefined : (admins.count ?? undefined), groups: groups.data ?? [], guests: guests.data ?? [], events: events.data ?? [], settings: settings.data?.values ?? {}, roles: roles.data ?? [], audit: audit.data ?? [], responses, slots: slots.data ?? [], services: {
       resendConnected: Boolean(process.env['RESEND_API_KEY'] && process.env['LOVABLE_API_KEY']),
       spotifyConnected: Boolean(process.env['SPOTIFY_CLIENT_ID'] && process.env['SPOTIFY_CLIENT_SECRET']),
     } };
@@ -68,15 +73,37 @@ function codeFault(part: string, detail: string | undefined) {
 }
 
 export const requestAdminCode = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => z.object({ email: z.string().email().max(254) }).parse(input))
+  .inputValidator((input: unknown) => z.union([z.object({ email: z.string().email().max(254) }), z.object({ phone: z.string().trim().min(4).max(40) })]).parse(input))
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const readSettings = () => supabaseAdmin.from("wedding_settings").select("values").single();
-    let settings = await readSettings();
+    const readSaved = () => supabaseAdmin.from("wedding_settings").select("values").single();
+    let settings = await readSaved();
     // The network did not find the database: one more try before giving up.
-    if (settings.error && networkErrorCode(settings.error.message)) settings = await readSettings();
+    if (settings.error && networkErrorCode(settings.error.message)) settings = await readSaved();
     if (settings.error) throw codeFault("la base de données", settings.error.message);
     const config = settings.data.values && typeof settings.data.values === "object" && !Array.isArray(settings.data.values) ? settings.data.values : {};
+    if ("phone" in data) {
+      // By phone: the code goes on WhatsApp to the number an administrator recorded for themselves.
+      const number = phoneNumber(data.phone);
+      if (!number) return { status: "invalid" as const };
+      const wanted = readSettings(config);
+      if (phoneCodeBlock(wanted, whatsappConnected())) return { status: "setup_required" as const };
+      const admins = await supabaseAdmin.from("user_roles").select("user_id").eq("role", "admin");
+      if (admins.error) throw codeFault("la base de données", admins.error.message);
+      const userId = adminForNumber(number, wanted.adminPhones, (admins.data ?? []).map((role) => role.user_id));
+      // The same answer whether the number is an administrator's or not.
+      if (!userId) return { status: "sent" as const };
+      const { data: account } = await supabaseAdmin.auth.admin.getUserById(userId);
+      if (!account.user?.email || codeTooSoon(account.user.recovery_sent_at)) return { status: "sent" as const };
+      const { data: link, error: linkError } = await supabaseAdmin.auth.admin.generateLink({ type: "magiclink", email: account.user.email });
+      if (linkError || !link.properties?.email_otp) throw codeFault("le service de connexion", linkError?.message);
+      const outcome = await deliverWhatsApp({ to: number, template: wanted.codeTemplate, language: templateLanguageFor(wanted, "fr"), code: link.properties.email_otp });
+      if (!outcome.ok) {
+        console.error(`Admin code [WhatsApp]: ${outcome.error}`);
+        throw new Error("Envoi du code impossible : WhatsApp a refusé le message. Utilisez le code par e-mail.");
+      }
+      return { status: "sent" as const };
+    }
     if (!process.env['RESEND_API_KEY'] || !process.env['LOVABLE_API_KEY']) return { status: "setup_required" as const };
     const { data: roles, error } = await supabaseAdmin.from("user_roles").select("user_id");
     if (error) throw codeFault("la base de données", error.message);
@@ -100,4 +127,49 @@ export const requestAdminCode = createServerFn({ method: "POST" })
     }
     console.error(`Admin code [mail]: ${refusal}`);
     throw new Error("Envoi du code impossible : le service d’e-mail a refusé le message. Vérifiez le domaine d’expédition chez le service d’e-mail.");
+  });
+
+// The code an administrator received by phone. The browser is never told which account the number
+// stands for: the code is checked here, and only that account's session comes back.
+export const verifyAdminPhoneCode = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => z.object({ phone: z.string().trim().min(4).max(40), code: z.string().trim().regex(/^\d{6,10}$/) }).parse(input))
+  .handler(async ({ data }) => {
+    const refused = new Error("Ce code est incorrect ou expiré.");
+    const number = phoneNumber(data.phone);
+    if (!number) throw refused;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const settings = await supabaseAdmin.from("wedding_settings").select("values").single();
+    if (settings.error) throw refused;
+    const wanted = readSettings(settings.data.values);
+    if (phoneCodeBlock(wanted, whatsappConnected())) throw refused;
+    const admins = await supabaseAdmin.from("user_roles").select("user_id").eq("role", "admin");
+    const userId = adminForNumber(number, wanted.adminPhones, (admins.data ?? []).map((role) => role.user_id));
+    if (!userId) throw refused;
+    const { data: account } = await supabaseAdmin.auth.admin.getUserById(userId);
+    if (!account.user?.email) throw refused;
+    const session = await codeSession({ email: account.user.email, code: data.code, userId });
+    if (!session) throw refused;
+    return session;
+  });
+
+// The number an administrator's own sign-in code may be sent to; empty removes it.
+// Kept in the private settings row, under that administrator's account.
+export const saveAdminPhone = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ phone: z.string().trim().max(40) }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: allowed } = await context.supabase.rpc("wedding_is_admin");
+    if (!allowed) throw new Error("Accès refusé.");
+    const number = data.phone ? phoneNumber(data.phone) : "";
+    if (data.phone && !number) throw new Error("Numéro invalide : écrivez-le au format international, par exemple +33 6 12 34 56 78.");
+    const current = await context.supabase.from("wedding_settings").select("values").single();
+    if (current.error) throw new Error(current.error.message);
+    const values = current.data.values && typeof current.data.values === "object" && !Array.isArray(current.data.values) ? current.data.values : {};
+    const phones = { ...readSettings(values).adminPhones };
+    if (number && Object.entries(phones).some(([id, phone]) => id !== context.userId && phone === number)) throw new Error("Ce numéro est déjà celui d’un autre administrateur.");
+    if (number) phones[context.userId] = number;
+    else delete phones[context.userId];
+    const { error } = await context.supabase.from("wedding_settings").update({ values: { ...values, admin_phones: phones } }).eq("id", true);
+    if (error) throw new Error(error.message);
+    return { phone: number };
   });

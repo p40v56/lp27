@@ -55,6 +55,29 @@ export function groupReferent<T extends { group_id: string; recipient_slot: numb
     .sort((a, b) => a.recipient_slot - b.recipient_slot)[0];
 }
 
+/**
+ * Which guest each recipient of a group is: the one with their address, else the
+ * one with their name. Keyed by sign-in address; a recipient who is not among the
+ * guests has no entry.
+ */
+export function recipientGuests<
+  R extends { name: string; sign_in_email: string },
+  G extends { id: string; name: string; email: string },
+>(signIns: R[], members: G[]): Map<string, G> {
+  const taken = new Set<string>();
+  const guestOf = new Map<string, G>();
+  for (const r of signIns) {
+    const match =
+      members.find((g) => !taken.has(g.id) && !!g.email && low(g.email) === low(r.sign_in_email)) ??
+      members.find((g) => !taken.has(g.id) && plain(g.name) === plain(r.name));
+    if (match) {
+      taken.add(match.id);
+      guestOf.set(r.sign_in_email, match);
+    }
+  }
+  return guestOf;
+}
+
 export function reminderPlan(input: ReminderInput): ReminderRow[] {
   const rows: ReminderRow[] = [];
   const wants = (channel: Channel) => input.channels.includes(channel);
@@ -66,19 +89,7 @@ export function reminderPlan(input: ReminderInput): ReminderRow[] {
     const contacts = input.contacts.filter((c) => c.group_id === groupId);
     const contact = (channel: Channel, destination: string) =>
       contacts.find((c) => c.channel === channel && low(c.destination) === low(destination));
-    // Which guest each recipient is: the one with their address, else the one with their name.
-    const taken = new Set<string>();
-    const guestOf = new Map<string, (typeof members)[number]>();
-    for (const r of signIns) {
-      const match =
-        members.find(
-          (g) => !taken.has(g.id) && !!g.email && low(g.email) === low(r.sign_in_email),
-        ) ?? members.find((g) => !taken.has(g.id) && plain(g.name) === plain(r.name));
-      if (match) {
-        taken.add(match.id);
-        guestOf.set(r.sign_in_email, match);
-      }
-    }
+    const guestOf = recipientGuests(signIns, members);
     const recipientOf = (guestId: string) =>
       signIns.find((r) => guestOf.get(r.sign_in_email)?.id === guestId);
 
@@ -145,7 +156,8 @@ export function reminderPlan(input: ReminderInput): ReminderRow[] {
       if (!reached) unreachable.push(guestId);
     }
 
-    const name = (guestId: string) => members.find((g) => g.id === guestId)?.name ?? "";
+    const tidy = (value: string | null | undefined) => (value ?? "").replace(/\s+/g, " ").trim();
+    const name = (guestId: string) => tidy(members.find((g) => g.id === guestId)?.name);
     const written = new Map<string, ReminderRow>();
     for (const [key, { readers, signIn, ...place }] of reachedAt) {
       // At a sign-in address the reader is that recipient; elsewhere, whoever gave the address.
@@ -165,6 +177,7 @@ export function reminderPlan(input: ReminderInput): ReminderRow[] {
         ...place,
         awaiting: {
           self: !!reader && readers.includes(reader),
+          ...(reader && name(reader) ? { reader: name(reader) } : {}),
           // Said only to someone whose own reply is in, and who is told about others.
           answered: !!reader && !guestIds.includes(reader) && names.length > 0,
           names,
@@ -218,6 +231,9 @@ export function reminderPlan(input: ReminderInput): ReminderRow[] {
           ...way,
           awaiting: {
             self: before?.self ?? false,
+            ...(before?.reader || tidy(self?.name)
+              ? { reader: before?.reader || tidy(self?.name) }
+              : {}),
             answered: !!self && !owed && names.length > 0,
             names,
             noContact: others.length > 0,

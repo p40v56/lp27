@@ -1,11 +1,11 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Suspense } from "react";
-import { LogOut, ArrowLeft } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AdminAccess, AdminSecondStep } from "@/components/admin-access";
-import { AdminDashboard } from "@/components/admin-dashboard";
+import { AdminDashboard, AdminTop } from "@/components/admin-dashboard";
 import { adminIdentity } from "@/lib/admin.functions";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -29,11 +29,13 @@ function AdminPortal() {
     await cache.cancelQueries();cache.clear();await supabase.auth.signOut();
     await cache.invalidateQueries({queryKey:["admin-identity"]});
   }
-  return <main className="min-h-svh bg-background px-6 sm:px-12">
-    <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 border-b py-5">
-      <Button variant="ghost" asChild className="px-0"><Link to="/"><ArrowLeft />Le jardin</Link></Button>
-      {identity.data && <Button variant="ghost" onClick={signOut}><LogOut />Déconnexion</Button>}
-    </header>
-    {identity.isPending ? <p role="status" className="py-20 text-center text-muted-foreground">Vérification de votre accès…</p> : identity.error ? <section className="mx-auto max-w-md py-20"><h1 className="font-display text-3xl">Accès réservé</h1><p role="alert" className="mt-4 text-sm text-muted-foreground">Cet accès n’est pas administrateur.</p><Button className="mt-6" onClick={signOut}>Changer de compte</Button></section> : !identity.data ? <AdminAccess /> : identity.data.needsMfa ? <AdminSecondStep /> : <Suspense fallback={<p role="status" className="py-20 text-center">Ouverture du carnet…</p>}><AdminDashboard email={identity.data.email} /></Suspense>}
-  </main>;
+  // Signed in as an administrator: the notebook brings its own frame, with the side menu.
+  if (identity.data && !identity.data.needsMfa)
+    return <Suspense fallback={<div className="admin-shell" data-plain><AdminTop /><main className="admin-page"><p role="status" className="py-20 text-center">Ouverture du carnet…</p></main></div>}><AdminDashboard email={identity.data.email} signOut={signOut} /></Suspense>;
+  return <div className="admin-shell" data-plain>
+    <AdminTop end={identity.data ? <button type="button" className="admin-account-button" onClick={signOut}><LogOut aria-hidden="true" />Déconnexion</button> : undefined} />
+    <main className="admin-page">
+      {identity.isPending ? <p role="status" className="py-20 text-center text-muted-foreground">Vérification de votre accès…</p> : identity.error ? <section className="mx-auto max-w-md py-20"><h1 className="font-display text-3xl">Accès réservé</h1><p role="alert" className="mt-4 text-sm text-muted-foreground">Cet accès n’est pas administrateur.</p><Button className="mt-6" onClick={signOut}>Changer de compte</Button></section> : !identity.data ? <AdminAccess /> : <AdminSecondStep />}
+    </main>
+  </div>;
 }

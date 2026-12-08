@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, Choice } from "./wedding-fields";
 import { SpotifyCheck } from "./admin-spotify";
+import { SignInSettings } from "./admin-sign-in";
 import {
   instantToZonedTime,
   mealCountLimit,
@@ -227,7 +228,7 @@ export function SettingsManager({
         </Button>
       </form>
       <MessageLinks data={data} act={act} busy={busy} />
-      <AdminSignIn data={data} act={act} busy={busy} />
+      <SignInSettings data={data} act={act} busy={busy} />
     </section>
   );
 }
@@ -260,49 +261,6 @@ function MessageLinks({ data, act, busy }: { data: ManagementData; act: Act; bus
             adresses e-mail et numéros WhatsApp que les invités ont saisis pour leurs proches
             portent aussi ce lien d’accès au groupe ; une adresse ou un numéro mal saisi donnerait
             donc cet accès à un inconnu. Décoché : ces messages ouvrent la page de connexion.
-          </span>
-        </span>
-      </label>
-    </div>
-  );
-}
-
-/**
- * Whether administrators confirm their sign-in with a second step. Applied at
- * once, not with the form: switching it off is asked twice, because the
- * e-mail code then becomes the only thing between a stranger and the guests'
- * details.
- */
-function AdminSignIn({ data, act, busy }: { data: ManagementData; act: Act; busy: boolean }) {
-  const cache = useQueryClient();
-  const twoStep = readSettings(data.settings).adminTwoStep;
-  async function change(required: boolean) {
-    if (
-      !required &&
-      !window.confirm(
-        "Désactiver la seconde vérification ? Le code reçu par e-mail suffira alors pour ouvrir l’administration et les coordonnées des invités.",
-      )
-    )
-      return;
-    if (await act({ kind: "settings", values: { adminTwoStep: required } }))
-      // The portal asks again whether this session may stay: switched on, it shows the second step.
-      await cache.invalidateQueries({ queryKey: ["admin-identity"] });
-  }
-  return (
-    <div className="mt-12 border-t pt-10">
-      <h3 className="mb-5 font-display text-2xl">Connexion des administrateurs</h3>
-      <label className="flex items-start gap-3 text-sm">
-        <Checkbox
-          className="mt-0.5"
-          checked={twoStep}
-          disabled={busy}
-          onCheckedChange={(v) => void change(v === true)}
-        />
-        <span>
-          Demander une seconde vérification à la connexion
-          <span className="block text-xs text-muted-foreground">
-            Coché : après le code reçu par e-mail, un code d’une application d’authentification est
-            demandé. Décoché : le code reçu par e-mail suffit.
           </span>
         </span>
       </label>

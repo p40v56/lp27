@@ -5,6 +5,7 @@ import {
   formatMomentTime,
   readProgramme,
   replyLabel,
+  translateReplyName,
   sortProgramme,
   validMomentImage,
 } from "@/lib/programme";
@@ -129,8 +130,49 @@ describe("The name of a moment among the choices of the reply", () => {
     const title = { fr: "Repas assis", en: "Seated dinner" };
     expect(replyLabel({ title, replyName: {} })).toEqual(title);
     expect(replyLabel({ title, replyName: { fr: "   " } })).toEqual(title);
-    // A short name stands alone: a language it lacks reads the French one, never the long title.
-    expect(replyLabel({ title, replyName: { fr: "Repas" } })).toEqual({ fr: "Repas" });
+  });
+
+  it("is translated in the languages left empty when it is a usual word", () => {
+    const title = {
+      fr: "Un grand OUI",
+      en: "A big YES",
+      ar: "نعم كبيرة",
+      "ar-Latn": "Na3am kbire",
+    };
+    expect(replyLabel({ title, replyName: { fr: "Église" } })).toEqual({
+      fr: "Église",
+      en: "Church",
+      ar: "الكنيسة",
+      "ar-Latn": "Knise",
+    });
+    // Whatever its capitals, accents, article or apostrophe, and from any language.
+    expect(translateReplyName("  l’eglise ", "en")).toBe("Church");
+    expect(translateReplyName("LA SOIRÉE", "en")).toBe("Party");
+    expect(translateReplyName("Dinner", "fr")).toBe("Dîner");
+    expect(translateReplyName("السهرة", "fr")).toBe("Soirée");
+    expect(translateReplyName("Vin d'honneur", "en")).toBe("Drinks reception");
+    expect(translateReplyName("", "en")).toBe("");
+    // The four words of the couple's own example all have a translation.
+    for (const word of ["Église", "Cocktail", "Repas", "Soirée"])
+      for (const locale of ["en", "ar", "ar-Latn"] as const)
+        expect(translateReplyName(word, locale)).not.toBe("");
+  });
+
+  it("keeps what was written for a language, and falls back on the title, then on the word", () => {
+    const title = { fr: "Brunch du dimanche", en: "Sunday brunch" };
+    // Written by hand: never replaced.
+    expect(replyLabel({ title, replyName: { fr: "Repas", en: "Lunch & dinner" } }).en).toBe(
+      "Lunch & dinner",
+    );
+    // Not a usual word: the moment's title in that language, and the word itself where there is none.
+    expect(replyLabel({ title, replyName: { fr: "Lendemain" } })).toEqual({
+      fr: "Lendemain",
+      en: "Sunday brunch",
+      ar: "Lendemain",
+      "ar-Latn": "Lendemain",
+    });
+    // Typed in English only: French reads the translation too.
+    expect(replyLabel({ title, replyName: { en: "Dinner" } }).fr).toBe("Dîner");
   });
 
   it("is read back from a saved programme, cut to its limit, and empty before it existed", () => {
@@ -486,12 +528,21 @@ describe("Programme editor for the administrators", () => {
     const act = vi.fn().mockResolvedValue(true);
     render(<ProgrammeManager data={management} act={act} busy={false} />);
     // The name is asked only where a reply is.
-    expect(screen.queryByLabelText("Nom de ce choix dans la réponse des invités")).toBeNull();
+    expect(screen.queryByLabelText("Nom de ce choix · Français")).toBeNull();
     fireEvent.click(screen.getByRole("checkbox", { name: /Demander une réponse aux invités/ }));
-    const name = screen.getByLabelText("Nom de ce choix dans la réponse des invités");
-    // Left empty, the title is what guests will tick.
+    const name = screen.getByLabelText("Nom de ce choix · Français");
+    const english = screen.getByLabelText("Nom de ce choix · English");
+    // Left empty, the title is what guests will tick, in each language.
     expect(name).toHaveAttribute("placeholder", "Un grand OUI");
+    expect(english).toHaveAttribute("placeholder", "A big YES");
     fireEvent.change(name, { target: { value: "Église" } });
+    // The other languages show at once what guests will read: the word, translated.
+    expect(english).toHaveAttribute("placeholder", "Church");
+    expect(screen.getByLabelText("Nom de ce choix · لبناني · arabe")).toHaveAttribute(
+      "placeholder",
+      "الكنيسة",
+    );
+    expect(english).toHaveValue("");
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer le programme" }));
     const sent = act.mock.calls[0]?.[0] as {
       moments: { id: string; rsvp: boolean; replyName: Record<string, string> }[];

@@ -521,7 +521,7 @@ describe("Headline figures, counted in people", () => {
     expect(stats).toMatchObject({ invited: 2, received: 0, pending: 2, confirmed: 0 });
   });
 
-  it("shows the five figures, confirmed and declining first", () => {
+  it("shows three cards, confirmed, awaited and declined, then the two totals", () => {
     render(
       <ReplyStats
         data={{
@@ -535,10 +535,18 @@ describe("Headline figures, counted in people", () => {
     const figures = within(screen.getByRole("region", { name: "Chiffres clés" }));
     const value = (label: string) =>
       figures.getByText(label).parentElement?.querySelector(".reply-stat-value")?.textContent;
-    expect(value("Invités confirmés")).toBe("2");
-    expect(value("Invités déclinant")).toBe("1");
-    expect(value("Invitations envoyées")).toBe("5");
+    expect(value("Présence confirmée")).toBe("2");
+    expect(value("En attente")).toBe("2");
+    expect(value("Présence déclinée")).toBe("1");
+    expect(value("Personnes invitées")).toBe("5");
     expect(value("Réponses reçues")).toBe("3");
-    expect(value("Réponses en attente")).toBe("2");
+    // The three cards come in that order, each with its share of the people invited.
+    const cards = [...document.querySelectorAll(".reply-stats-main .reply-stat")];
+    expect(cards.map((card) => card.getAttribute("data-kind"))).toEqual([
+      "confirmed",
+      "pending",
+      "declined",
+    ]);
+    expect(cards[0]).toHaveTextContent("40 % des personnes invitées");
   });
 });

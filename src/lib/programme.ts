@@ -291,8 +291,109 @@ export function emptyMoment(id: string): ProgrammeMoment {
   };
 }
 
-/** What a moment is called among the choices of the reply: its own short name, or its title. */
+/**
+ * The short names a wedding programme usually needs, in the four languages of
+ * the site. A short name typed in one language is found here by any of its
+ * spellings and read in the others; the first spelling of each list is the one
+ * written. Wording only: nothing here says anything about this wedding.
+ */
+const replyWords: Record<WeddingLocale, string[]>[] = [
+  { fr: ["Église"], en: ["Church"], ar: ["الكنيسة", "كنيسة"], "ar-Latn": ["Knise", "El knise"] },
+  {
+    fr: ["Cérémonie"],
+    en: ["Ceremony"],
+    ar: ["المراسم", "مراسم"],
+    "ar-Latn": ["El marasem", "Marasem"],
+  },
+  { fr: ["Messe"], en: ["Mass"], ar: ["القداس", "قداس"], "ar-Latn": ["El 2eddes", "2eddes"] },
+  {
+    fr: ["Mairie"],
+    en: ["Town hall"],
+    ar: ["البلدية", "بلدية"],
+    "ar-Latn": ["El baladiyye", "Baladiyye"],
+  },
+  { fr: ["Cocktail"], en: ["Cocktail"], ar: ["كوكتيل"], "ar-Latn": ["Cocktail"] },
+  {
+    fr: ["Vin d’honneur", "Vin d'honneur"],
+    en: ["Drinks reception"],
+    ar: ["كوكتيل"],
+    "ar-Latn": ["Cocktail"],
+  },
+  {
+    fr: ["Réception"],
+    en: ["Reception"],
+    ar: ["الاستقبال", "استقبال"],
+    "ar-Latn": ["El este2bel", "Este2bel"],
+  },
+  { fr: ["Repas"], en: ["Meal"], ar: ["الأكل", "أكل"], "ar-Latn": ["El akel", "Akel"] },
+  {
+    fr: ["Repas assis"],
+    en: ["Seated dinner"],
+    ar: ["عشا عالطاولة"],
+    "ar-Latn": ["3asha 3al tawle"],
+  },
+  {
+    fr: ["Dîner", "Diner"],
+    en: ["Dinner"],
+    ar: ["العشا", "عشا"],
+    "ar-Latn": ["El 3asha", "3asha"],
+  },
+  { fr: ["Déjeuner"], en: ["Lunch"], ar: ["الغدا", "غدا"], "ar-Latn": ["El ghada", "Ghada"] },
+  { fr: ["Brunch"], en: ["Brunch"], ar: ["برانش"], "ar-Latn": ["Brunch"] },
+  { fr: ["Dessert"], en: ["Dessert"], ar: ["الحلو", "حلو"], "ar-Latn": ["El 7elo", "7elo"] },
+  { fr: ["Gâteau"], en: ["Cake"], ar: ["الكاتو", "كاتو"], "ar-Latn": ["El gateau", "Gateau"] },
+  {
+    fr: ["Soirée", "Fête"],
+    en: ["Party", "Evening party"],
+    ar: ["السهرة", "سهرة"],
+    "ar-Latn": ["El sahra", "Sahra"],
+  },
+  {
+    fr: ["Soirée dansante"],
+    en: ["Dance party", "Dancing"],
+    ar: ["سهرة ورقص"],
+    "ar-Latn": ["Sahra w ra2s"],
+  },
+];
+
+// One spelling whatever its capitals, accents, apostrophe or leading article.
+const spelling = (value: string) =>
+  value
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[’`]/g, "'")
+    .replace(/^(le |la |les |l'|the )/, "")
+    .replace(/\s+/g, " ");
+
+/** A short name in another language, when it is one of the usual words; empty otherwise. */
+export function translateReplyName(name: string, to: WeddingLocale) {
+  const wanted = spelling(name);
+  if (!wanted) return "";
+  const entry = replyWords.find((words) =>
+    locales.some((locale) => words[locale].some((word) => spelling(word) === wanted)),
+  );
+  return entry ? entry[to][0] : "";
+}
+
+/**
+ * What a moment is called among the choices of the reply, in each language.
+ * Without a short name: its title. With one: the short name written for that
+ * language; else the same word translated, when it is a usual one; else the
+ * moment's title in that language; else the short name as it was typed.
+ */
 export function replyLabel(moment: Pick<ProgrammeMoment, "title" | "replyName">): LocalText {
-  const own = Object.entries(moment.replyName).filter(([, text]) => text.trim());
-  return own.length ? (Object.fromEntries(own) as LocalText) : moment.title;
+  const own = (locale: WeddingLocale) => (moment.replyName[locale] ?? "").trim();
+  const typed = locales.map(own).find(Boolean);
+  if (!typed) return moment.title;
+  return Object.fromEntries(
+    locales.map((locale) => [
+      locale,
+      own(locale) ||
+        translateReplyName(typed, locale) ||
+        (moment.title[locale] ?? "").trim() ||
+        typed,
+    ]),
+  ) as LocalText;
 }

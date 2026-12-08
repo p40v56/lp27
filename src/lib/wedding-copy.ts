@@ -2,8 +2,23 @@ export type WeddingLocale = "fr" | "en" | "ar" | "ar-Latn";
 
 export const weddingCopy = {
   fr: {
-    usePassword: "Utiliser mon mot de passe",
-    useCode: "Recevoir un code à la place",
+    methods: "Comment souhaitez-vous vous connecter ?",
+    byEmail: "Code par e-mail",
+    byPhone: "Code par téléphone",
+    byPassword: "Mot de passe",
+    phone: "Votre numéro de téléphone",
+    phoneDescription:
+      "Saisissez le numéro WhatsApp indiqué dans votre invitation, avec l’indicatif du pays (par exemple +33 6 12 34 56 78).",
+    passwordDescription:
+      "Saisissez votre adresse e-mail et le mot de passe créé dans votre espace invités.",
+    phoneSent:
+      "Si ce numéro figure dans votre invitation, un code vient d’y être envoyé sur WhatsApp.",
+    phonePending:
+      "Le code par téléphone n’est pas encore disponible. Choisissez le code par e-mail ou le mot de passe.",
+    phoneInvalid:
+      "Ce numéro n’est pas valide. Écrivez-le avec l’indicatif du pays, par exemple +33 6 12 34 56 78.",
+    phoneCode: "Code reçu sur WhatsApp",
+    changePhone: "Changer de numéro",
     password: "Mot de passe",
     wrongPassword: "Adresse ou mot de passe incorrect.",
     signIn: "Espace invités",
@@ -26,8 +41,21 @@ export const weddingCopy = {
     sent: "Un code vient de vous être envoyé par e-mail.",
   },
   en: {
-    usePassword: "Use my password",
-    useCode: "Send me a code instead",
+    methods: "How would you like to sign in?",
+    byEmail: "Code by email",
+    byPhone: "Code by phone",
+    byPassword: "Password",
+    phone: "Your phone number",
+    phoneDescription:
+      "Enter the WhatsApp number given in your invitation, with its country code (for example +33 6 12 34 56 78).",
+    passwordDescription:
+      "Enter your email address and the password you created in your guest space.",
+    phoneSent: "If this number is in your invitation, a code has just been sent to it on WhatsApp.",
+    phonePending: "Codes by phone are not available yet. Choose the code by email or the password.",
+    phoneInvalid:
+      "This number is not valid. Write it with its country code, for example +33 6 12 34 56 78.",
+    phoneCode: "WhatsApp code",
+    changePhone: "Change number",
     password: "Password",
     wrongPassword: "Incorrect email or password.",
     signIn: "Guest Space",
@@ -49,8 +77,18 @@ export const weddingCopy = {
     sent: "A code has just been sent to your email.",
   },
   ar: {
-    usePassword: "استعمل كلمة السرّ",
-    useCode: "ابعتولي رمز بدالها",
+    methods: "كيف بدّك تفوت؟",
+    byEmail: "رمز عالإيميل",
+    byPhone: "رمز عالتلفون",
+    byPassword: "كلمة السرّ",
+    phone: "رقم تلفونك",
+    phoneDescription: "اكتب رقم الواتساب المسجّل بدعوتك، مع رمز البلد (مثلاً ‎+33 6 12 34 56 78).",
+    passwordDescription: "اكتب إيميلك وكلمة السرّ يلي عملتها بمساحة المعازيم.",
+    phoneSent: "إذا هالرقم مسجّل بدعوتك، بعتنالك رمز عالواتساب.",
+    phonePending: "الرمز عالتلفون بعده مش متاح. اختار الرمز عالإيميل أو كلمة السرّ.",
+    phoneInvalid: "هالرقم مش صحيح. اكتبه مع رمز البلد، مثلاً ‎+33 6 12 34 56 78.",
+    phoneCode: "الرمز اللي وصلك عالواتساب",
+    changePhone: "غيّر الرقم",
     password: "كلمة السرّ",
     wrongPassword: "الإيميل أو كلمة السرّ غلط.",
     signIn: "مساحة المعازيم",
@@ -70,8 +108,20 @@ export const weddingCopy = {
     sent: "بعتنالك رمز عالإيميل.",
   },
   "ar-Latn": {
-    usePassword: "Esta3mel kelmet el serr",
-    useCode: "Eb3atoule code badela",
+    methods: "Kif baddak tfout?",
+    byEmail: "Code 3al email",
+    byPhone: "Code 3al telephone",
+    byPassword: "Kelmet el serr",
+    phone: "Ra2m telephonak",
+    phoneDescription:
+      "Ektob ra2m el WhatsApp el msajjal bi da3wtak, ma3 ramz el balad (masalan +33 6 12 34 56 78).",
+    passwordDescription: "Ektob emailak w kelmet el serr yalli 3melta bi masa7et el ma3azim.",
+    phoneSent: "Iza hal ra2m msajjal bi da3wtak, ba3atnelak code 3al WhatsApp.",
+    phonePending:
+      "El code 3al telephone ba3do mesh metwaffar. Khtar el code 3al email aw kelmet el serr.",
+    phoneInvalid: "Hal ra2m mesh sa7i7. Ektbo ma3 ramz el balad, masalan +33 6 12 34 56 78.",
+    phoneCode: "El code yalli weslak 3al WhatsApp",
+    changePhone: "Ghayyer el ra2m",
     password: "Kelmet el serr",
     wrongPassword: "El email aw kelmet el serr ghalat.",
     signIn: "Masa7et el ma3azim",

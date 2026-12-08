@@ -495,17 +495,22 @@ describe("Who a message goes to", () => {
     const plan = await messagePlan(fakeDb(family()), reminder, true);
     expect(plan.map((d) => [d.channel, d.destination, d.status, d.reason])).toEqual([
       // Camille is written to for herself and, as the group's first recipient, for Sam.
-      ["email", "camille@example.com", "queued", "Manque : sa réponse, Sam [sans coordonnées]"],
+      [
+        "email",
+        "camille@example.com",
+        "queued",
+        "Manque : sa réponse, Sam [sans coordonnées] [écrit à Camille]",
+      ],
       // Alex is written to directly; Noa, who has answered, and the other numbers are left alone.
-      ["whatsapp", "+33611111111", "queued", "Manque : sa réponse"],
+      ["whatsapp", "+33611111111", "queued", "Manque : sa réponse [écrit à Alex]"],
     ]);
     // Once Camille has answered, she is thanked and only told about Sam.
     const later = family([{ guest_id: "p1", event_id: "e1", attending: false, group_id: groupId }]);
     expect(
       (await messagePlan(fakeDb(later), reminder, true)).map((d) => [d.destination, d.reason]),
     ).toEqual([
-      ["+33611111111", "Manque : sa réponse"],
-      ["camille@example.com", "Manque : Sam [a répondu] [sans coordonnées]"],
+      ["+33611111111", "Manque : sa réponse [écrit à Alex]"],
+      ["camille@example.com", "Manque : Sam [a répondu] [sans coordonnées] [écrit à Camille]"],
     ]);
     const answered = world({
       wedding_responses: [{ guest_id: "p1", event_id: "e1", attending: true, group_id: groupId }],
@@ -789,9 +794,11 @@ describe("Messages programmed for later", () => {
     // Links use the site's own address kept in the settings and open the reply; the reminder
     // says what is missing, in the reader's language.
     expect(String(sent[0]?.body["html"])).toContain('href="https://site.example/reponse#replies"');
-    expect(String(sent[0]?.body["html"])).toContain("Il nous manque encore votre réponse.");
+    expect(String(sent[0]?.body["html"])).toContain(
+      "Camille, il nous manque encore votre réponse.",
+    );
     expect(JSON.stringify(sent[1]?.body)).toContain(
-      "Pensez à répondre. We are still missing your reply.",
+      "Pensez à répondre. Camille, we are still missing your reply.",
     );
     expect(JSON.stringify(sent[1]?.body)).toContain("https://site.example/reponse#replies");
     // Its recipients are fixed: it is no longer a programmed message, the later one still is.

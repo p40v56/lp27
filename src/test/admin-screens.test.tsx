@@ -10,6 +10,8 @@ import type { ManagementData } from "@/lib/wedding.functions";
 const calls = vi.hoisted(() => ({ prepare: vi.fn(), spotify: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/lib/spotify.functions", () => ({ checkSpotify: calls.spotify }));
+vi.mock("@/lib/admin.functions", () => ({ saveAdminPhone: vi.fn() }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: {} } }));
 vi.mock("@/lib/wedding.functions", () => ({
   prepareMessage: calls.prepare,
   startSend: vi.fn(),

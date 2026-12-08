@@ -11,26 +11,32 @@ import {
   DialogDescription,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { requestGuestCode } from "@/lib/wedding.functions";
+import { SignInChoice } from "@/components/sign-in-choice";
+import { requestGuestCode, verifyGuestPhoneCode } from "@/lib/wedding.functions";
+import type { SignInMethod } from "@/lib/sign-in";
 import { weddingCopy, localeDirection, type WeddingLocale } from "@/lib/wedding-copy";
 import { supabase } from "@/integrations/supabase/client";
 
 /**
- * The discreet way back in for a returning recipient: a one-time code sent to
- * their sign-in email, or the optional password they created after replying.
+ * The way back in for a returning recipient, who chooses how: a one-time code
+ * sent to their sign-in e-mail, a one-time code sent on WhatsApp to a number
+ * their group gave, or the optional password they created after replying.
  */
 export function GuestAccess({ locale }: { locale: WeddingLocale }) {
   const copy = weddingCopy[locale];
   const send = useServerFn(requestGuestCode);
+  const verifyPhone = useServerFn(verifyGuestPhoneCode);
   const cache = useQueryClient();
   const navigate = useNavigate();
+  const [method, setMethod] = useState<SignInMethod>("email");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
-  const [withPassword, setWithPassword] = useState(false);
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const byPhone = method === "phone";
 
   function reset() {
     setSent(false);
@@ -41,9 +47,15 @@ export function GuestAccess({ locale }: { locale: WeddingLocale }) {
 
   async function request() {
     const address = email.trim().toLowerCase();
-    const result = await send({ data: { email: address } });
+    const result = await send({
+      data: byPhone ? { phone: phone.trim() } : { email: address },
+    });
     if (result.status === "setup_required") {
-      setMessage(copy.pending);
+      setMessage(byPhone ? copy.phonePending : copy.pending);
+      return;
+    }
+    if (result.status === "invalid") {
+      setMessage(copy.phoneInvalid);
       return;
     }
     if (result.status === "unknown") {
@@ -55,10 +67,10 @@ export function GuestAccess({ locale }: { locale: WeddingLocale }) {
       setMessage(`${copy.unavailable} (${result.ref})`);
       return;
     }
-    setEmail(address);
+    if (!byPhone) setEmail(address);
     setSent(true);
     setCode("");
-    setMessage(copy.sent);
+    setMessage(byPhone ? copy.phoneSent : copy.sent);
   }
 
   async function resend() {
@@ -89,7 +101,7 @@ export function GuestAccess({ locale }: { locale: WeddingLocale }) {
     setBusy(true);
     setMessage("");
     try {
-      if (withPassword) {
+      if (method === "password") {
         const { error } = await supabase.auth.signInWithPassword({
           email: email.trim().toLowerCase(),
           password,
@@ -98,6 +110,17 @@ export function GuestAccess({ locale }: { locale: WeddingLocale }) {
         await enter();
       } else if (!sent) {
         await request();
+      } else if (byPhone) {
+        // The code is checked behind the site, which alone knows whose number this is.
+        let session: Awaited<ReturnType<typeof verifyPhone>>;
+        try {
+          session = await verifyPhone({ data: { phone: phone.trim(), code: code.trim() } });
+        } catch {
+          throw new Error(copy.invalid);
+        }
+        const { error } = await supabase.auth.setSession(session);
+        if (error) throw new Error(copy.invalid);
+        await enter();
       } else {
         const { error } = await supabase.auth.verifyOtp({
           email,
@@ -126,21 +149,53 @@ export function GuestAccess({ locale }: { locale: WeddingLocale }) {
       </DialogTrigger>
       <DialogContent className="max-w-md p-8" dir={localeDirection(locale)}>
         <DialogTitle className="font-display text-3xl">{copy.title}</DialogTitle>
-        <DialogDescription>{copy.description}</DialogDescription>
+        <DialogDescription>
+          {method === "phone"
+            ? copy.phoneDescription
+            : method === "password"
+              ? copy.passwordDescription
+              : copy.description}
+        </DialogDescription>
         <form onSubmit={submit} className="mt-3 space-y-5">
-          <label className="grid gap-2 text-sm">
-            {copy.email}
-            <Input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              disabled={sent}
-              required
-              autoComplete="email"
-              dir="ltr"
-            />
-          </label>
-          {withPassword && (
+          <SignInChoice
+            legend={copy.methods}
+            labels={{ email: copy.byEmail, phone: copy.byPhone, password: copy.byPassword }}
+            value={method}
+            disabled={busy}
+            onChange={(next) => {
+              reset();
+              setMethod(next);
+            }}
+          />
+          {byPhone ? (
+            <label className="grid gap-2 text-sm">
+              {copy.phone}
+              <Input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                disabled={sent}
+                required
+                autoComplete="tel"
+                placeholder="+33 6 12 34 56 78"
+                dir="ltr"
+              />
+            </label>
+          ) : (
+            <label className="grid gap-2 text-sm">
+              {copy.email}
+              <Input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={sent}
+                required
+                autoComplete="email"
+                dir="ltr"
+              />
+            </label>
+          )}
+          {method === "password" && (
             <label className="grid gap-2 text-sm">
               {copy.password}
               <Input
@@ -153,9 +208,9 @@ export function GuestAccess({ locale }: { locale: WeddingLocale }) {
               />
             </label>
           )}
-          {sent && !withPassword && (
+          {sent && method !== "password" && (
             <label className="grid gap-2 text-sm">
-              {copy.code}
+              {byPhone ? copy.phoneCode : copy.code}
               <Input
                 inputMode="numeric"
                 pattern="[0-9]{6,8}"
@@ -168,31 +223,18 @@ export function GuestAccess({ locale }: { locale: WeddingLocale }) {
             </label>
           )}
           <Button disabled={busy} className="h-12 w-full">
-            {withPassword || sent ? copy.open : copy.send} →
+            {method === "password" || sent ? copy.open : copy.send} →
           </Button>
-          <div className="flex flex-wrap justify-between gap-2">
-            {sent && !withPassword && (
-              <>
-                <Button type="button" variant="link" disabled={busy} onClick={resend}>
-                  {copy.resend}
-                </Button>
-                <Button type="button" variant="link" disabled={busy} onClick={reset}>
-                  {copy.changeEmail}
-                </Button>
-              </>
-            )}
-            <Button
-              type="button"
-              variant="link"
-              disabled={busy}
-              onClick={() => {
-                reset();
-                setWithPassword((value) => !value);
-              }}
-            >
-              {withPassword ? copy.useCode : copy.usePassword}
-            </Button>
-          </div>
+          {sent && method !== "password" && (
+            <div className="flex flex-wrap justify-between gap-2">
+              <Button type="button" variant="link" disabled={busy} onClick={resend}>
+                {copy.resend}
+              </Button>
+              <Button type="button" variant="link" disabled={busy} onClick={reset}>
+                {byPhone ? copy.changePhone : copy.changeEmail}
+              </Button>
+            </div>
+          )}
           {message && (
             <p role="status" className="text-sm text-muted-foreground">
               {message}

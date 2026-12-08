@@ -21,6 +21,7 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: {} } }));
+vi.mock("@/lib/admin.functions", () => ({ saveAdminPhone: vi.fn() }));
 vi.mock("@/lib/spotify.functions", () => ({ spotifyTrackSearch: vi.fn(), checkSpotify: vi.fn() }));
 vi.mock("@/lib/wedding.functions", () => ({
   guestInvitation: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock("@/lib/wedding.functions", () => ({
   saveGroupMessage: vi.fn(),
   shareMemoryNote: vi.fn(),
   requestGuestCode: vi.fn(),
+  verifyGuestPhoneCode: vi.fn(),
 }));
 
 const group = "10000000-0000-4000-8000-000000000001";

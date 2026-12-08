@@ -52,7 +52,10 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: {} } }));
 vi.mock("@/lib/spotify.functions", () => ({ spotifyTrackSearch: vi.fn(), checkSpotify: vi.fn() }));
-vi.mock("@/lib/admin.functions", () => ({ adminOverview: () => Promise.resolve(overview) }));
+vi.mock("@/lib/admin.functions", () => ({
+  adminOverview: () => Promise.resolve(overview),
+  saveAdminPhone: vi.fn(),
+}));
 vi.mock("@/lib/wedding.functions", () => ({
   weddingManagement: () => Promise.resolve(management),
   manageWedding: vi.fn(),
@@ -68,6 +71,7 @@ vi.mock("@/lib/wedding.functions", () => ({
   issueInvitation: vi.fn(),
   guestInvitation: vi.fn(),
   requestGuestCode: vi.fn(),
+  verifyGuestPhoneCode: vi.fn(),
   updateGuestDetails: vi.fn(),
   saveGuestContact: vi.fn(),
   saveGuestResponse: vi.fn(),
@@ -173,5 +177,91 @@ describe("Administrators' tabs", () => {
     expect(await screen.findByRole("textbox", { name: "Texte du dress code" })).toHaveTextContent(
       "sortez vos plus belles tenues de soirée",
     );
+  });
+
+  const open = (signOut?: () => void) =>
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <Suspense fallback={<p>…</p>}>
+          <AdminDashboard email="admin@example.com" {...(signOut ? { signOut } : {})} />
+        </Suspense>
+      </QueryClientProvider>,
+    );
+
+  it("lays the menu down the side: the overview, then three named groups", async () => {
+    open();
+    const menu = await screen.findByRole("navigation", { name: "Administration" });
+    const group = (name: string) =>
+      within(within(menu).getByRole("group", { name }))
+        .getAllByRole("button")
+        .map((button) => button.textContent);
+    expect(within(menu).getAllByRole("button")[0]).toHaveTextContent("Vue d’ensemble");
+    expect(group("Réception")).toEqual(["Invités", "Réponses", "Placement", "Messages"]);
+    expect(group("Espace invités")).toEqual([
+      "Invitation",
+      "Programme",
+      "Venir et séjourner",
+      "Dress code",
+      "Souvenirs",
+      "Autres pages",
+    ]);
+    expect(group("Administration")).toEqual(["Réglages", "Exports", "Journal"]);
+    // The page shown is the one marked in the menu, and the only one.
+    const current = () =>
+      within(menu)
+        .getAllByRole("button")
+        .filter((button) => button.getAttribute("aria-current") === "page")
+        .map((button) => button.textContent);
+    expect(current()).toEqual(["Vue d’ensemble"]);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Le carnet du mariage");
+    fireEvent.click(within(menu).getByRole("button", { name: "Exports" }));
+    expect(current()).toEqual(["Exports"]);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Le carnet du mariage · Exports",
+    );
+    // On a small screen the menu sits behind one button, which a choice closes again.
+    const toggle = screen.getByRole("button", { name: /^Menu/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(within(menu).getByRole("button", { name: "Journal" }));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("lists on the first page what is left to prepare, each line with its page", async () => {
+    open();
+    const list = within(await screen.findByRole("list"));
+    const lines = list.getAllByRole("listitem").map((line) => line.textContent);
+    // Nothing is set up in this notebook: every line is still to do, none is ticked.
+    expect(lines).toHaveLength(4);
+    expect(lines.every((line) => line?.startsWith("À faire : "))).toBe(true);
+    expect(screen.queryByText("Tout est prêt.")).toBeNull();
+    // The number of administrators is not known here: nothing is said about it.
+    expect(lines.join(" ")).not.toContain("administrateur");
+    fireEvent.click(
+      within(
+        list.getByText(/Demander une réponse sur au moins un moment/).closest("li")!,
+      ).getByRole("button", { name: "Programme" }),
+    );
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /programme/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the account behind one button: the address, and the way out", async () => {
+    const signOut = vi.fn();
+    open(signOut);
+    const account = await screen.findByRole("button", { name: "Compte" });
+    expect(screen.queryByText("admin@example.com")).toBeNull();
+    fireEvent.click(account);
+    expect(screen.getByText("admin@example.com")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Déconnexion" }));
+    expect(signOut).toHaveBeenCalledOnce();
+    // Escape closes it again.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByText("admin@example.com")).toBeNull();
+    expect(screen.getByRole("link", { name: "Retour au jardin" })).toHaveAttribute("href", "/");
   });
 });

@@ -311,16 +311,38 @@ export async function deliverEmail(mail: {
 }
 
 /**
- * One WhatsApp message through the connected WhatsApp Business account, written with the approved template:
- * its first variable is the text, its second the link to the site.
+ * What fills a template. A message: its first variable is the text, its second the link
+ * to the site. A sign-in code: WhatsApp's authentication template takes the code twice,
+ * once in its text and once behind its "copy the code" button.
  */
-export async function deliverWhatsApp(message: {
-  to: string;
-  template: string;
-  language: string;
-  text: string;
-  link: string;
-}): Promise<Outcome> {
+export function whatsappComponents(content: { text: string; link: string } | { code: string }) {
+  if ("code" in content)
+    return [
+      { type: "body", parameters: [{ type: "text", text: content.code }] },
+      {
+        type: "button",
+        sub_type: "url",
+        index: "0",
+        parameters: [{ type: "text", text: content.code }],
+      },
+    ];
+  return [
+    {
+      type: "body",
+      parameters: [
+        { type: "text", text: whatsappParam(content.text) },
+        { type: "text", text: content.link },
+      ],
+    },
+  ];
+}
+
+/** One WhatsApp message through the connected WhatsApp Business account, written with an approved template. */
+export async function deliverWhatsApp(
+  message: { to: string; template: string; language: string } & (
+    { text: string; link: string } | { code: string }
+  ),
+): Promise<Outcome> {
   const key = process.env["LOVABLE_API_KEY"],
     connection = process.env["WHATSAPP_API_KEY"];
   if (!key || !connection)
@@ -345,15 +367,7 @@ export async function deliverWhatsApp(message: {
         template: {
           name: message.template,
           language: { code: message.language },
-          components: [
-            {
-              type: "body",
-              parameters: [
-                { type: "text", text: whatsappParam(message.text) },
-                { type: "text", text: message.link },
-              ],
-            },
-          ],
+          components: whatsappComponents(message),
         },
       }),
     });
@@ -404,6 +418,32 @@ export const senderLine = (config: Settings) =>
  * An account that no longer carries the recipient's address is refused: the address was
  * changed, and the recipient must be saved again before anything is issued.
  */
+/**
+ * Checks a sign-in code for an account whose address the browser was never told,
+ * and hands back that account's session. The check runs on a client of its own:
+ * a session is never installed on the shared privileged client.
+ */
+export async function codeSession(input: { email: string; code: string; userId: string }) {
+  const { createClient } = await import("@supabase/supabase-js");
+  const url = process.env["SUPABASE_URL"],
+    key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+  if (!url || !key) return null;
+  const client = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+  const verified = await client.auth.verifyOtp({
+    type: "magiclink",
+    email: input.email,
+    token: input.code,
+  });
+  if (verified.error || !verified.data.session || verified.data.user?.id !== input.userId)
+    return null;
+  return {
+    access_token: verified.data.session.access_token,
+    refresh_token: verified.data.session.refresh_token,
+  };
+}
+
 export async function recipientAccount(recipient: {
   user_id: string | null;
   sign_in_email: string;

@@ -56,6 +56,8 @@ type MailCopy = {
   awaitSelfAndNames: string;
   awaitReceivedButNames: string;
   awaitNames: string;
+  /** Puts the reader's own name before a sentence written to them. */
+  awaitNamed: string;
   /** Added after the names of people who gave no way to write to them. */
   awaitNoContact: string;
   awaitOnePlace: string;
@@ -74,6 +76,7 @@ const copy: Record<WeddingLocale, MailCopy> = {
     awaitReceivedButNames:
       "Nous avons bien reçu votre réponse, merci ! Il nous manque encore celle de {names}.",
     awaitNames: "Il nous manque encore la réponse de {names}.",
+    awaitNamed: "{reader}, {sentence}",
     awaitNoContact: "Nous n’avons pas de coordonnées pour leur écrire directement.",
     awaitOnePlace: "Il reste aussi une place supplémentaire à confirmer.",
     awaitPlaces: "Il reste aussi {places} places supplémentaires à confirmer.",
@@ -89,6 +92,7 @@ const copy: Record<WeddingLocale, MailCopy> = {
     awaitReceivedButNames:
       "We have received your reply, thank you! We are still missing that of {names}.",
     awaitNames: "We are still missing the reply of {names}.",
+    awaitNamed: "{reader}, {sentence}",
     awaitNoContact: "We have no contact details to write to them directly.",
     awaitOnePlace: "There is also one additional place to confirm.",
     awaitPlaces: "There are also {places} additional places to confirm.",
@@ -103,6 +107,7 @@ const copy: Record<WeddingLocale, MailCopy> = {
     awaitSelfAndNames: "بعدنا ناطرين جوابكن، وكمان جواب {names}.",
     awaitReceivedButNames: "وصلنا جوابكن، شكراً! بعدنا ناطرين جواب {names}.",
     awaitNames: "بعدنا ناطرين جواب {names}.",
+    awaitNamed: "{reader}، {sentence}",
     awaitNoContact: "ما عنّا طريقة نكتبلن مباشرة.",
     awaitOnePlace: "وبعد في مطرح إضافي واحد بدّو تأكيد.",
     awaitPlaces: "وبعد في {places} مطارح إضافية بدّا تأكيد.",
@@ -117,6 +122,7 @@ const copy: Record<WeddingLocale, MailCopy> = {
     awaitSelfAndNames: "Ba3dna natrin jwebkon, w kamen jweb {names}.",
     awaitReceivedButNames: "Wosolna jwebkon, shukran! Ba3dna natrin jweb {names}.",
     awaitNames: "Ba3dna natrin jweb {names}.",
+    awaitNamed: "{reader}, {sentence}",
     awaitNoContact: "Ma 3anna tari2a nektoblon mbeshara.",
     awaitOnePlace: "W ba3d fi matra7 idafe wa7ad baddo ta2kid.",
     awaitPlaces: "W ba3d fi {places} matare7 idafiyye badda ta2kid.",
@@ -168,11 +174,14 @@ export function linkLabel(page: LinkPage, locale: WeddingLocale) {
 /**
  * What a reminder still waits for, from the person it is written to.
  * self: that person's own reply. answered: that person has replied (said when
- * others are named). names: other people of the group. noContact: those people
- * gave no way to write to them. places: additional places still to confirm.
+ * others are named). reader: that person's name, when the address is theirs
+ * alone, so that every reminder names who it speaks of. names: other people of
+ * the group. noContact: those people gave no way to write to them. places:
+ * additional places still to confirm.
  */
 export type Awaiting = {
   self: boolean;
+  reader?: string;
   answered: boolean;
   names: string[];
   noContact: boolean;
@@ -181,6 +190,7 @@ export type Awaiting = {
 
 export const awaitingPrefix = "Manque : ";
 const ownReply = "sa réponse";
+const readerMark = / \[écrit à (.+?)\]/;
 const repliedMark = " [a répondu]";
 const noContactMark = " [sans coordonnées]";
 const placesText = (places: number) => `${places} place(s) supplémentaire(s)`;
@@ -197,7 +207,8 @@ export function writeAwaiting(awaiting: Awaiting) {
       .filter(Boolean)
       .join(", ") +
     (awaiting.answered ? repliedMark : "") +
-    (awaiting.noContact ? noContactMark : "")
+    (awaiting.noContact ? noContactMark : "") +
+    (awaiting.reader ? ` [écrit à ${awaiting.reader}]` : "")
   );
 }
 
@@ -211,9 +222,18 @@ export function readAwaiting(reason: string | null | undefined): Awaiting | null
     rest = rest.replace(mark, "");
     return found;
   };
+  const reader = readerMark.exec(rest)?.[1];
+  rest = rest.replace(readerMark, "");
   const answered = flag(repliedMark);
   const noContact = flag(noContactMark);
-  const awaiting: Awaiting = { self: false, answered, names: [], noContact, places: 0 };
+  const awaiting: Awaiting = {
+    self: false,
+    ...(reader ? { reader } : {}),
+    answered,
+    names: [],
+    noContact,
+    places: 0,
+  };
   for (const part of rest.split(", ").map((value) => value.trim())) {
     const places = /^(\d+) place\(s\) supplémentaire\(s\)$/.exec(part);
     if (!part) continue;
@@ -229,16 +249,22 @@ export function awaitingLine(locale: WeddingLocale, awaiting: Awaiting) {
   const words = copy[locale];
   const names = listNames(awaiting.names, locale);
   const lines: string[] = [];
+  // A sentence that says "your reply" opens with the reader's name: no reminder leaves a name out.
+  const named = (sentence: string) =>
+    awaiting.reader
+      ? words.awaitNamed
+          .replace("{sentence}", () => sentence.charAt(0).toLocaleLowerCase() + sentence.slice(1))
+          .replace("{reader}", () => awaiting.reader ?? "")
+      : sentence;
   if (names)
     lines.push(
-      (awaiting.self
-        ? words.awaitSelfAndNames
+      awaiting.self
+        ? named(words.awaitSelfAndNames.replace("{names}", names))
         : awaiting.answered
-          ? words.awaitReceivedButNames
-          : words.awaitNames
-      ).replace("{names}", names),
+          ? named(words.awaitReceivedButNames.replace("{names}", names))
+          : words.awaitNames.replace("{names}", names),
     );
-  else if (awaiting.self) lines.push(words.awaitSelf);
+  else if (awaiting.self) lines.push(named(words.awaitSelf));
   if (names && awaiting.noContact) lines.push(words.awaitNoContact);
   if (awaiting.places === 1) lines.push(words.awaitOnePlace);
   else if (awaiting.places > 1)
@@ -257,6 +283,19 @@ export function siteOrigin(value: string) {
   }
 }
 
+/**
+ * What stands above a message: "Mariage de …" with the couple's names, in the
+ * reader's language. French writes "d’" before a vowel or a silent h.
+ */
+export function weddingOf(names: string, locale: WeddingLocale) {
+  const couple = names.trim();
+  if (!couple) return "";
+  if (locale === "en") return `The wedding of ${couple}`;
+  if (locale === "ar") return `عرس ${couple}`;
+  if (locale === "ar-Latn") return `3ers ${couple}`;
+  return /^[aeiouyhàâäéèêëîïôöùûüœ]/i.test(couple) ? `Mariage d’${couple}` : `Mariage de ${couple}`;
+}
+
 export function composeMail(input: {
   kind: MailKind;
   subject: string;
@@ -269,7 +308,7 @@ export function composeMail(input: {
   personal?: boolean;
   /** For a reminder: the sentence that says which replies are still awaited. */
   missing?: string;
-  /** Shown above the text when the settings hold the couple's names. */
+  /** The couple's names, from the settings: the message opens with "Mariage de …". */
   coupleNames?: string;
 }) {
   const words = copy[input.locale];
@@ -293,12 +332,13 @@ export function composeMail(input: {
   const missing = input.missing
     ? `<p style="margin:0 0 16px;line-height:1.6;color:#55504a">${escapeHtml(input.missing)}</p>`
     : "";
-  const heading = input.coupleNames
-    ? `<p style="margin:0 0 24px;font-family:Georgia,serif;font-size:22px;color:#3d4a3c">${escapeHtml(input.coupleNames)}</p>`
+  const title = weddingOf(input.coupleNames ?? "", input.locale);
+  const heading = title
+    ? `<p style="margin:0 0 24px;font-family:Georgia,serif;font-size:22px;color:#3d4a3c">${escapeHtml(title)}</p>`
     : "";
   const html = `<!doctype html><html lang="${input.locale === "ar-Latn" ? "ar" : input.locale}" dir="${rtl ? "rtl" : "ltr"}"><body style="margin:0;padding:24px;background:#f7f3ec;font-family:Arial,Helvetica,sans-serif;font-size:16px;color:#1f1d1a"><div style="max-width:560px;margin:0 auto;padding:32px;background:#fffdf9;border:1px solid #b9a678">${heading}${paragraphs}${missing}<p style="margin:28px 0 12px"><a href="${escapeHtml(input.link)}" style="display:inline-block;padding:14px 26px;background:#3d4a3c;color:#ffffff;text-decoration:none;border-radius:4px">${escapeHtml(button)}</a></p><p style="margin:0 0 24px;font-size:13px;line-height:1.5;color:#6b655d">${escapeHtml(note)}</p><p style="margin:0;padding-top:16px;border-top:1px solid #e6dfd0;font-size:12px;color:#8a837a">${escapeHtml(words.footer)}</p></div></body></html>`;
   const text = [
-    input.coupleNames,
+    title,
     input.body.trim(),
     input.missing ?? "",
     `${button} : ${input.link}`,

@@ -16,6 +16,21 @@ describe("Surfaces of the site", () => {
     expect(/--invitation-paper:\s*([^;]+);/.exec(css)?.[1]?.trim()).toBe("var(--background)");
   });
 
+  it("gives the administration one paper of its own, for its pages, cards, lists and dialogs", () => {
+    const admin =
+      /:root:has\(\.admin-shell\),\n\.admin-shell \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+    const own = (name: string) => new RegExp(`--${name}:\\s*([^;]+);`).exec(admin)?.[1]?.trim();
+    expect(own("admin-paper")).toMatch(/^oklch\(/);
+    for (const name of ["background", "card", "popover", "invitation-paper"])
+      expect(own(name), name).toBe("var(--admin-paper)");
+    // The side menu, the top bar and the page are drawn on that paper: none has a ground of its own.
+    for (const rule of [".admin-side", ".admin-top", ".admin-page", ".admin-nav-item"]) {
+      const body = new RegExp(`\\n${rule.replace(".", "\\.")} \\{([^}]*)\\}`).exec(css)?.[1];
+      expect(body, rule).toBeTruthy();
+      expect(body, rule).not.toMatch(/background: (?!none)/);
+    }
+  });
+
   it("paints nothing of another shade behind the reply's rows, choices and moments", () => {
     for (const rule of [".guest-person", ".guest-scope", ".guest-scope-choice", ".guest-moment"]) {
       const body = new RegExp(`\\n${rule.replace(".", "\\.")} \\{([^}]*)\\}`).exec(css)?.[1];

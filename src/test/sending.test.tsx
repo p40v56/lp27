@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import {
   awaitingLine,
   composeMail,
+  weddingOf,
   linkTarget,
   mailLink,
   readAwaiting,
@@ -88,7 +89,36 @@ describe("E-mail to a guest", () => {
     });
     expect(mail.html).not.toContain("<script>");
     expect(mail.html).toContain("&lt;script&gt;alert(1)&lt;/script&gt; &quot;tous&quot;");
-    expect(mail.html).toContain("Léa &amp; Philippe");
+    expect(mail.html).toContain(">Mariage de Léa &amp; Philippe</p>");
+    expect(mail.text.startsWith("Mariage de Léa & Philippe\n\n")).toBe(true);
+  });
+
+  it("opens with the wedding of the couple, in the reader's language", () => {
+    expect(weddingOf("Léa & Philippe", "fr")).toBe("Mariage de Léa & Philippe");
+    // French elides before a vowel or a silent h.
+    expect(weddingOf(" Élise et Hugo ", "fr")).toBe("Mariage d’Élise et Hugo");
+    expect(weddingOf("Hélène et Marc", "fr")).toBe("Mariage d’Hélène et Marc");
+    expect(weddingOf("Léa & Philippe", "en")).toBe("The wedding of Léa & Philippe");
+    expect(weddingOf("Léa & Philippe", "ar")).toBe("عرس Léa & Philippe");
+    expect(weddingOf("Léa & Philippe", "ar-Latn")).toBe("3ers Léa & Philippe");
+    // No names in the settings: no heading at all, in the page or in the plain text.
+    expect(weddingOf("  ", "fr")).toBe("");
+    const bare = composeMail({
+      ...base,
+      coupleNames: "",
+      kind: "announcement",
+      locale: "fr",
+      link: "https://lp27.fr/",
+    });
+    expect(bare.html).not.toContain("Mariage");
+    expect(bare.text.startsWith("Bonjour")).toBe(true);
+    const english = composeMail({
+      ...base,
+      kind: "announcement",
+      locale: "en",
+      link: "https://lp27.fr/",
+    });
+    expect(english.html).toContain(">The wedding of Léa &amp; Philippe</p>");
   });
 
   it("keeps paragraphs and line breaks, and writes right to left in Arabic", () => {
@@ -189,18 +219,67 @@ describe("E-mail to a guest", () => {
       expect(awaitingLine(locale, { ...none, self: true, names: ["Sam"] })).toContain("Sam");
   });
 
+  it("names the reader too, in every language, so that no reminder leaves a name out", () => {
+    const none = { self: false, answered: false, names: [], noContact: false, places: 0 };
+    const mine = { ...none, self: true, reader: "Camille Exemple" };
+    expect(awaitingLine("fr", mine)).toBe("Camille Exemple, il nous manque encore votre réponse.");
+    expect(awaitingLine("en", mine)).toBe("Camille Exemple, we are still missing your reply.");
+    expect(awaitingLine("ar", mine)).toBe("Camille Exemple، بعدنا ناطرين جوابكن.");
+    expect(awaitingLine("ar-Latn", mine)).toBe("Camille Exemple, ba3dna natrin jwebkon.");
+    expect(awaitingLine("fr", { ...mine, names: ["Sam"], noContact: true })).toBe(
+      "Camille Exemple, il nous manque encore votre réponse, ainsi que celle de Sam. Nous n’avons pas de coordonnées pour leur écrire directement.",
+    );
+    expect(
+      awaitingLine("fr", { ...none, answered: true, reader: "Camille Exemple", names: ["Sam"] }),
+    ).toBe(
+      "Camille Exemple, nous avons bien reçu votre réponse, merci ! Il nous manque encore celle de Sam.",
+    );
+    // Every case of every language carries every name it is given.
+    for (const locale of ["fr", "en", "ar", "ar-Latn"] as const)
+      for (const one of [
+        mine,
+        { ...mine, names: ["Sam Exemple", "Noa Exemple"] },
+        { ...none, answered: true, reader: "Camille Exemple", names: ["Sam Exemple"] },
+        { ...none, names: ["Sam Exemple", "Noa Exemple"] },
+      ])
+        for (const name of [...one.names, ...("reader" in one ? [one.reader] : [])])
+          expect(awaitingLine(locale, one)).toContain(name);
+    // A name is written as it is, whatever it contains.
+    expect(awaitingLine("fr", { ...mine, reader: "A $& {sentence} B" })).toBe(
+      "A $& {sentence} B, il nous manque encore votre réponse.",
+    );
+  });
+
   it("keeps a reminder's case as one readable line, and reads it back", () => {
     const cases = [
       { self: true, answered: false, names: [], noContact: false, places: 0 },
       { self: true, answered: false, names: ["Alex", "Sam"], noContact: true, places: 2 },
       { self: false, answered: true, names: ["Sam"], noContact: true, places: 0 },
       { self: false, answered: false, names: [], noContact: false, places: 1 },
+      {
+        self: true,
+        reader: "Camille Exemple",
+        answered: false,
+        names: [],
+        noContact: false,
+        places: 0,
+      },
+      {
+        self: false,
+        reader: "Camille Exemple",
+        answered: true,
+        names: ["Sam"],
+        noContact: true,
+        places: 1,
+      },
     ];
     expect(cases.map(writeAwaiting)).toEqual([
       "Manque : sa réponse",
       "Manque : sa réponse, Alex, Sam, 2 place(s) supplémentaire(s) [sans coordonnées]",
       "Manque : Sam [a répondu] [sans coordonnées]",
       "Manque : 1 place(s) supplémentaire(s)",
+      "Manque : sa réponse [écrit à Camille Exemple]",
+      "Manque : Sam, 1 place(s) supplémentaire(s) [a répondu] [sans coordonnées] [écrit à Camille Exemple]",
     ]);
     for (const one of cases) expect(readAwaiting(writeAwaiting(one))).toEqual(one);
     // Found after another reason, and absent from a message that is no reminder.
