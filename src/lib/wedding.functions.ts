@@ -536,7 +536,7 @@ export const sendTestWhatsApp = createServerFn({method:'POST'}).middleware([requ
    const c=context.supabase;await assertAdmin(c);
    const current=await readValues(c);
    const config=readSettings(current);
-   if(!whatsappConnected()) throw new Error('WhatsApp n’est pas connecté au projet : il manque le jeton ou l’identifiant du numéro.');
+   if(!whatsappConnected()) throw new Error('WhatsApp Business n’est pas relié au projet.');
    if(!config.whatsappTemplate) throw new Error('Enregistrez d’abord le nom du modèle WhatsApp.');
    // The test is written in the site's default language, as most messages will be.
    const language=templateLanguageFor(config,config.defaultLanguage);

@@ -5,7 +5,6 @@ import {
   readMailEvent,
   readWhatsAppEvents,
   verifyMailSignature,
-  verifyWhatsAppSignature,
   whatsappParam,
 } from "@/lib/delivery-events";
 import {
@@ -16,6 +15,7 @@ import {
   nobodyReason,
   pageSize,
   processSend,
+  deliverWhatsApp,
   recipientAccount,
   runDueSends,
   type Client,
@@ -23,7 +23,6 @@ import {
 import {
   handleMailHook,
   handleSendsJob,
-  handleWhatsAppCheck,
   handleWhatsAppHook,
 } from "@/lib/notifications";
 import { readSettings, templateLanguageFor } from "@/lib/wedding-settings";
@@ -173,18 +172,20 @@ function signedMail(body: string, at = Date.now()) {
     .digest("base64");
   return { id: "msg_1", timestamp, signature: `v1,${signature}` };
 }
-const signedWhatsApp = (body: string, secret = "secret-app") =>
-  `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
+/** The headers Lovable adds when it passes on a WhatsApp notification. */
+const signedWhatsApp = (body: string, secret = "cle-whatsapp", at = Date.now()) => {
+  const timestamp = String(Math.floor(at / 1000));
+  return {
+    "x-lovable-timestamp": timestamp,
+    "x-lovable-signature": `sha256=${createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex")}`,
+  };
+};
 
 const secrets = [
   "LOVABLE_API_KEY",
   "RESEND_API_KEY",
   "RESEND_WEBHOOK_SECRET",
-  "WHATSAPP_TOKEN",
-  "WHATSAPP_PHONE_NUMBER_ID",
-  "WHATSAPP_API_VERSION",
-  "WHATSAPP_APP_SECRET",
-  "WHATSAPP_VERIFY_TOKEN",
+  "WHATSAPP_API_KEY",
 ];
 
 beforeEach(() => {
@@ -220,22 +221,6 @@ describe("Proof of who is calling", () => {
     expect(await verifyMailSignature({ secret: mailSecret, ...old, body })).toBe(false);
     const recent = signedMail(body, Date.now() - 4 * 60_000);
     expect(await verifyMailSignature({ secret: mailSecret, ...recent, body })).toBe(true);
-  });
-
-  it("accepts a notification signed by WhatsApp with the application's secret", async () => {
-    const body = '{"object":"whatsapp_business_account"}';
-    const signature = signedWhatsApp(body);
-    expect(await verifyWhatsAppSignature({ secret: "secret-app", signature, body })).toBe(true);
-    expect(await verifyWhatsAppSignature({ secret: "secret-app", signature, body: "{}" })).toBe(
-      false,
-    );
-    expect(await verifyWhatsAppSignature({ secret: "autre", signature, body })).toBe(false);
-    expect(await verifyWhatsAppSignature({ secret: "secret-app", signature: null, body })).toBe(
-      false,
-    );
-    expect(
-      await verifyWhatsAppSignature({ secret: "secret-app", signature: "sha256=zz", body }),
-    ).toBe(false);
   });
 });
 
@@ -363,8 +348,7 @@ const ready = {
 function connect() {
   process.env["LOVABLE_API_KEY"] = "cle";
   process.env["RESEND_API_KEY"] = "cle";
-  process.env["WHATSAPP_TOKEN"] = "jeton";
-  process.env["WHATSAPP_PHONE_NUMBER_ID"] = "1234567890";
+  process.env["WHATSAPP_API_KEY"] = "cle-whatsapp";
 }
 function world(extra: Record<string, Row[]> = {}, settings: Row = ready) {
   return {
@@ -432,7 +416,7 @@ function services(
     "fetch",
     vi.fn(async (url: string, init: { body: string }) => {
       sent.push({ url, body: JSON.parse(init.body) as Row });
-      return url.includes("graph.facebook.com") ? whatsapp() : Response.json({ id: "re_1" });
+      return url.includes("/whatsapp/") ? whatsapp() : Response.json({ id: "re_1" });
     }),
   );
   // No waiting between two messages in a test.
@@ -544,11 +528,11 @@ describe("Sending what is waiting", () => {
       to: ["a@example.com"],
     });
     // WhatsApp: the approved template, in the group's language, text on one line, then the link.
-    expect(chat?.url).toBe("https://graph.facebook.com/1234567890/messages");
+    expect(chat?.url).toBe("https://connector-gateway.lovable.dev/whatsapp/messages");
     expect(chat?.body).toEqual({
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to: "+33611111111",
+      to: "33611111111",
       type: "template",
       template: {
         name: "message_des_maries",
@@ -566,16 +550,41 @@ describe("Sending what is waiting", () => {
     });
   });
 
-  it("uses the chosen version of Meta's address when one is set", async () => {
+  it("sends through the connector with both keys, naming no sender number", async () => {
     connect();
-    process.env["WHATSAPP_API_VERSION"] = "v25.0";
-    const sent = services();
-    await processSend(
-      fakeDb(queued([{ channel: "whatsapp", destination: "+33611111111" }])),
-      "s1",
-      "https://site.example",
+    const calls: { url: string; headers: Record<string, string> }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: { headers: Record<string, string> }) => {
+        calls.push({ url, headers: init.headers });
+        return Response.json({ messages: [{ id: "wamid.9" }] });
+      }),
     );
-    expect(sent[0]?.url).toBe("https://graph.facebook.com/v25.0/1234567890/messages");
+    const outcome = await deliverWhatsApp({
+      to: "+33 6 11 11 11 11",
+      template: "lp27_message",
+      language: "fr",
+      text: "Bonjour",
+      link: "https://site.example/",
+    });
+    expect(outcome).toEqual({ ok: true, id: "wamid.9" });
+    expect(calls[0]?.headers).toMatchObject({
+      Authorization: "Bearer cle",
+      "X-Connection-Api-Key": "cle-whatsapp",
+    });
+    expect(calls[0]?.url).not.toMatch(/\d{6,}/);
+  });
+
+  it("does not try WhatsApp without the connector's key", async () => {
+    process.env["LOVABLE_API_KEY"] = "cle";
+    const outcome = await deliverWhatsApp({
+      to: "33611111111",
+      template: "lp27_message",
+      language: "fr",
+      text: "Bonjour",
+      link: "https://site.example/",
+    });
+    expect(outcome).toMatchObject({ ok: false, status: 0 });
   });
 
   it("writes to nobody who withdrew their agreement since the message was prepared", async () => {
@@ -952,23 +961,8 @@ describe("The addresses the services call", () => {
     expect(reach).not.toHaveBeenCalled();
   });
 
-  it("answers WhatsApp's check of the address only with the chosen word", async () => {
-    const check = (token: string) =>
-      handleWhatsAppCheck(
-        new Request(
-          `https://site.example/api/public/hooks/whatsapp?hub.mode=subscribe&hub.verify_token=${token}&hub.challenge=4242`,
-        ),
-      );
-    expect(check("mot").status).toBe(403);
-    process.env["WHATSAPP_VERIFY_TOKEN"] = "mot";
-    const good = check("mot");
-    expect(good.status).toBe(200);
-    expect(await good.text()).toBe("4242");
-    expect(check("autre").status).toBe(403);
-  });
-
   it("marks a WhatsApp message as received and stops writing to a number that answered STOP", async () => {
-    process.env["WHATSAPP_APP_SECRET"] = "secret-app";
+    process.env["WHATSAPP_API_KEY"] = "cle-whatsapp";
     const tables = {
       wedding_deliveries: [
         delivery({ channel: "whatsapp", destination: "+33611111111", provider_id: "wamid.1" }),
@@ -992,13 +986,18 @@ describe("The addresses the services call", () => {
         },
       ],
     });
-    const request = (signature: string) =>
-      new Request("https://site.example/api/public/hooks/whatsapp", {
+    const request = (headers: Record<string, string>) =>
+      new Request("https://site.example/api/public/whatsapp/webhook", {
         method: "POST",
         body,
-        headers: { "x-hub-signature-256": signature },
+        headers,
       });
-    expect((await handleWhatsAppHook(request("sha256=00"), access(tables))).status).toBe(401);
+    const unsigned = await handleWhatsAppHook(request({}), access(tables));
+    expect(unsigned.status).toBe(401);
+    const forged = signedWhatsApp(body, "autre cle");
+    expect((await handleWhatsAppHook(request(forged), access(tables))).status).toBe(401);
+    const old = signedWhatsApp(body, "cle-whatsapp", Date.now() - 6 * 60_000);
+    expect((await handleWhatsAppHook(request(old), access(tables))).status).toBe(401);
     expect(tables.wedding_deliveries[0]).toMatchObject({ status: "sent" });
     expect((await handleWhatsAppHook(request(signedWhatsApp(body)), access(tables))).status).toBe(
       200,

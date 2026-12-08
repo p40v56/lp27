@@ -51,3 +51,4 @@ use the editor.
 - Run music catalogue search through an authenticated server function whose provider credentials stay server-side, with the query and response mapping in a browser-safe module; without credentials the section keeps working through manual entry instead of exposing the provider.
 - Keep the couple's names, the wedding date, the venue and the reply deadline in the protected settings row, returned only by invitation-checked server functions; locale dictionaries and tests hold wording only, never these details or a real person's address.
 - Change one setting at a time through the partial settings action; never rewrite unrelated settings with defaults.
+- WhatsApp goes through the WhatsApp Business connector gateway (LOVABLE_API_KEY + WHATSAPP_API_KEY), never graph.facebook.com; its notifications arrive at /api/public/whatsapp/webhook verified with @lovable.dev/webhooks-js, because the connector fixes that path and signs with the connection key.

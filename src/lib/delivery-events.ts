@@ -67,18 +67,6 @@ export async function verifyMailSignature(input: {
     .some(([version, value]) => version === "v1" && sameBytes(fromBase64(value ?? ""), expected));
 }
 
-/** True when a notification really comes from WhatsApp: signed with the application's secret. */
-export async function verifyWhatsAppSignature(input: {
-  secret: string;
-  signature: string | null;
-  body: string;
-}) {
-  const { secret, signature, body } = input;
-  if (!secret || !signature?.startsWith("sha256=")) return false;
-  const expected = await hmacSha256(encoder.encode(secret), body);
-  return sameBytes(fromHex(signature.slice(7)), expected);
-}
-
 /**
  * What a notification changes for one message already sent.
  * from: the states a delivery may be in for the change to apply, so that a

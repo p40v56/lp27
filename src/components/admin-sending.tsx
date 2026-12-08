@@ -249,7 +249,7 @@ function WhatsAppSetup({ data, act, busy, refresh }: Props) {
         <Proof
           done={connected}
           yes="Compte WhatsApp connecté au projet"
-          no="Compte WhatsApp pas encore connecté au projet (jeton et identifiant du numéro manquants)"
+          no="Compte WhatsApp Business pas encore relié au projet (connecteur absent)"
         />
       </div>
       <form onSubmit={save} className="mt-6 grid gap-5">
@@ -366,9 +366,9 @@ function Connections({ data }: { data: ManagementData }) {
     },
     {
       done: status?.whatsappTracking === true,
-      yes: "Suivi WhatsApp (reçu, refusé, STOP) : secrets présents",
-      no: "Suivi WhatsApp (reçu, refusé, STOP) : secrets manquants",
-      address: "/api/public/hooks/whatsapp",
+      yes: "Suivi WhatsApp (reçu, refusé, STOP) : transmis par le connecteur WhatsApp Business",
+      no: "Suivi WhatsApp (reçu, refusé, STOP) : connecteur WhatsApp Business non relié",
+      address: "/api/public/whatsapp/webhook",
     },
   ];
   return (

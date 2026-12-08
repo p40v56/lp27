@@ -6,8 +6,8 @@ import {
   readMailEvent,
   readWhatsAppEvents,
   verifyMailSignature,
-  verifyWhatsAppSignature,
 } from "./delivery-events";
+import { verifyWebhookRequest } from "@lovable.dev/webhooks-js";
 import { recordDeliveryChange, recordWhatsAppStops, runDueSends, type Client } from "./sending";
 
 type Access = () => Promise<Client>;
@@ -48,36 +48,28 @@ export async function handleMailHook(request: Request, access: Access) {
   return plain("ok");
 }
 
-/** WhatsApp checks, once, that this address belongs to whoever holds the chosen word. */
-export function handleWhatsAppCheck(request: Request) {
-  const expected = process.env["WHATSAPP_VERIFY_TOKEN"] ?? "";
-  const query = new URL(request.url).searchParams;
-  if (
-    !expected ||
-    query.get("hub.mode") !== "subscribe" ||
-    query.get("hub.verify_token") !== expected
-  )
-    return plain("Forbidden", 403);
-  return plain(query.get("hub.challenge") ?? "");
-}
+/** Some WhatsApp notifications (past chats) reach 3 MB. */
+const whatsappBodyLimit = 4 * 1024 * 1024;
 
-/** WhatsApp says a message arrived or failed, or passes on a reply such as STOP. */
+/**
+ * WhatsApp says a message arrived or failed, or passes on a reply such as STOP.
+ * Lovable passes on Meta's notification unchanged, signed with the connection's key.
+ */
 export async function handleWhatsAppHook(request: Request, access: Access) {
-  const secret = process.env["WHATSAPP_APP_SECRET"] ?? "";
+  const secret = process.env["WHATSAPP_API_KEY"] ?? "";
   if (!secret) return plain("Not configured", 503);
-  const body = await readJson(request);
-  if (body === null) return plain("Too large", 413);
-  const genuine = await verifyWhatsAppSignature({
-    secret,
-    signature: request.headers.get("x-hub-signature-256"),
-    body,
-  });
-  if (!genuine) return plain("Unauthorized", 401);
   let payload: unknown;
   try {
-    payload = JSON.parse(body);
-  } catch {
-    return plain("Bad request", 400);
+    ({ payload } = await verifyWebhookRequest({
+      req: request,
+      secret,
+      maxBodyBytes: whatsappBodyLimit,
+    }));
+  } catch (error) {
+    const code = error && typeof error === "object" ? Reflect.get(error, "code") : undefined;
+    if (code === "body_too_large") return plain("Too large", 413);
+    if (code === "invalid_json") return plain("Bad request", 400);
+    return plain("Unauthorized", 401);
   }
   const { changes, stops } = readWhatsAppEvents(payload);
   if (changes.length || stops.length) {

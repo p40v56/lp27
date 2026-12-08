@@ -189,9 +189,7 @@ export function emailBlock(values: unknown) {
 
 /** True when the project holds what is needed to call WhatsApp at all. */
 export function whatsappConnected() {
-  return (
-    !!process.env["WHATSAPP_TOKEN"] && /^\d+$/.test(process.env["WHATSAPP_PHONE_NUMBER_ID"] ?? "")
-  );
+  return !!process.env["LOVABLE_API_KEY"] && !!process.env["WHATSAPP_API_KEY"];
 }
 
 /** What stands between the settings and an automatic WhatsApp message; empty when everything is ready. */
@@ -211,7 +209,8 @@ export function sendingStatus() {
   return {
     mailTracking: has("RESEND_WEBHOOK_SECRET"),
     whatsapp: whatsappConnected(),
-    whatsappTracking: has("WHATSAPP_APP_SECRET") && has("WHATSAPP_VERIFY_TOKEN"),
+    // Lovable signs what it passes on with the connection's key: with it, every notification is checked.
+    whatsappTracking: has("WHATSAPP_API_KEY"),
     job: has("LOVABLE_CRON_SECRET"),
   };
 }
@@ -305,7 +304,7 @@ export async function deliverEmail(mail: {
 }
 
 /**
- * One WhatsApp message through Meta, written with the approved template:
+ * One WhatsApp message through the connected WhatsApp Business account, written with the approved template:
  * its first variable is the text, its second the link to the site.
  */
 export async function deliverWhatsApp(message: {
@@ -315,23 +314,26 @@ export async function deliverWhatsApp(message: {
   text: string;
   link: string;
 }): Promise<Outcome> {
-  const token = process.env["WHATSAPP_TOKEN"],
-    phone = process.env["WHATSAPP_PHONE_NUMBER_ID"] ?? "",
-    version = process.env["WHATSAPP_API_VERSION"] ?? "";
-  if (!token || !/^\d+$/.test(phone))
+  const key = process.env["LOVABLE_API_KEY"],
+    connection = process.env["WHATSAPP_API_KEY"];
+  if (!key || !connection)
     return { ok: false, status: 0, error: "WhatsApp n’est pas connecté au projet." };
   if (!message.template || !message.language)
     return { ok: false, status: 0, error: "Modèle WhatsApp ou langue du modèle manquant." };
-  // Without a version, Meta answers with the version set for the application.
-  const base = /^v\d+\.\d+$/.test(version) ? `${version}/` : "";
   try {
-    const result = await fetch(`https://graph.facebook.com/${base}${phone}/messages`, {
+    // The connector adds the connected number itself: the address names no sender.
+    const result = await fetch("https://connector-gateway.lovable.dev/whatsapp/messages", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+        "X-Connection-Api-Key": connection,
+      },
       body: JSON.stringify({
         messaging_product: "whatsapp",
         recipient_type: "individual",
-        to: message.to,
+        // Digits only, country code included, without "+".
+        to: message.to.replace(/\D/g, ""),
         type: "template",
         template: {
           name: message.template,

@@ -585,7 +585,7 @@ describe("Sending settings", () => {
         refresh={vi.fn()}
       />,
     );
-    expect(screen.getByText(/Compte WhatsApp pas encore connecté au projet/)).toBeInTheDocument();
+    expect(screen.getByText(/Compte WhatsApp Business pas encore relié au projet/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Votre numéro WhatsApp, pour le test"), {
       target: { value: "+33612345678" },
     });
@@ -593,7 +593,7 @@ describe("Sending settings", () => {
     for (const address of [
       "/api/public/jobs/sends",
       "/api/public/hooks/resend",
-      "/api/public/hooks/whatsapp",
+      "/api/public/whatsapp/webhook",
     ])
       expect(screen.getByText(`${window.location.origin}${address}`)).toBeInTheDocument();
     expect(screen.getByText(/Tâche planifiée : pas encore en place/)).toBeInTheDocument();
