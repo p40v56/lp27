@@ -28,13 +28,19 @@ export function SpotifyCheck() {
     }
   }
   return (
-    <div className="mt-8 border-t pt-8">
-      <h3 className="font-medium">Recherche de chansons Spotify</h3>
+    <div className="mt-6">
+      <h3 className="text-sm font-medium">Recherche de chansons Spotify</h3>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
         Les invités voient la recherche dans « Vos chansons » une fois qu’ils ont répondu qu’ils
         viennent danser. Ce test interroge Spotify depuis le site et affiche sa réponse.
       </p>
-      <Button className="mt-4" variant="outline" disabled={busy} onClick={() => void run()}>
+      <Button
+        type="button"
+        className="mt-4"
+        variant="outline"
+        disabled={busy}
+        onClick={() => void run()}
+      >
         <Music />
         {busy ? "Test en cours…" : "Tester la recherche Spotify"}
       </Button>

@@ -17,6 +17,7 @@ const calls = vi.hoisted(() => ({ request: vi.fn(), verify: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("@/lib/wedding.functions", () => ({ requestGuestCode: calls.request }));
+vi.mock("@/lib/spotify.functions", () => ({ checkSpotify: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: { auth: { verifyOtp: calls.verify } },
 }));

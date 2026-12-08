@@ -1,4 +1,4 @@
-import { createHmac, webcrypto } from "node:crypto";
+import { createHash, createHmac, webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   isStopWord,
@@ -16,6 +16,8 @@ import {
   pageSize,
   processSend,
   deliverWhatsApp,
+  issuePersonalToken,
+  personalToken,
   recipientAccount,
   runDueSends,
   type Client,
@@ -182,7 +184,13 @@ const signedWhatsApp = (body: string, secret = "cle-whatsapp", at = Date.now()) 
   };
 };
 
-const secrets = ["LOVABLE_API_KEY", "RESEND_API_KEY", "RESEND_WEBHOOK_SECRET", "WHATSAPP_API_KEY"];
+const secrets = [
+  "LOVABLE_API_KEY",
+  "RESEND_API_KEY",
+  "RESEND_WEBHOOK_SECRET",
+  "WHATSAPP_API_KEY",
+  "SUPABASE_SERVICE_ROLE_KEY",
+];
 
 beforeEach(() => {
   // The test page's own crypto has no signing; the server's has.
@@ -354,9 +362,14 @@ function world(extra: Record<string, Row[]> = {}, settings: Row = ready) {
       {
         id: "r1",
         group_id: groupId,
+        name: "Camille",
+        recipient_slot: 1,
         sign_in_email: "camille@example.com",
         preferred_language: "fr",
         revoked_at: null,
+        user_id: null,
+        token_hash: null,
+        access_valid_after: "2026-01-01T00:00:00.000Z",
       },
     ],
     wedding_contacts: [
@@ -385,7 +398,7 @@ function world(extra: Record<string, Row[]> = {}, settings: Row = ready) {
         opted_out: false,
       },
     ],
-    wedding_guests: [{ id: "p1", name: "Camille", group_id: groupId }],
+    wedding_guests: [{ id: "p1", name: "Camille", group_id: groupId, email: "", whatsapp: "" }],
     event_eligibility: [{ guest_id: "p1", event_id: "e1" }],
     wedding_responses: [],
     wedding_plus_ones: [],
@@ -459,13 +472,40 @@ describe("Who a message goes to", () => {
     });
   });
 
-  it("reminds, by e-mail and by WhatsApp, only groups that still owe an answer", async () => {
+  it("reminds each person who still owes an answer, not the whole group", async () => {
     const reminder = { ...announcement, kind: "reminder" as const };
-    const plan = await messagePlan(fakeDb(world()), reminder, true);
+    // Camille signs in for the group; Alex gave a number; Sam gave nothing; Noa has answered.
+    const family = (replies: Row[] = []) =>
+      world({
+        wedding_guests: [
+          { id: "p1", name: "Camille", group_id: groupId, email: "", whatsapp: "" },
+          { id: "p2", name: "Alex", group_id: groupId, email: "", whatsapp: "+33611111111" },
+          { id: "p3", name: "Sam", group_id: groupId, email: "", whatsapp: "" },
+          { id: "p4", name: "Noa", group_id: groupId, email: "a@example.com", whatsapp: "" },
+        ],
+        event_eligibility: ["p1", "p2", "p3", "p4"].map((guest_id) => ({
+          guest_id,
+          event_id: "e1",
+        })),
+        wedding_responses: [
+          { guest_id: "p4", event_id: "e1", attending: true, group_id: groupId },
+          ...replies,
+        ],
+      });
+    const plan = await messagePlan(fakeDb(family()), reminder, true);
     expect(plan.map((d) => [d.channel, d.destination, d.status, d.reason])).toEqual([
-      ["email", "camille@example.com", "queued", "Manque : Camille (Dîner)"],
-      ["whatsapp", "+33611111111", "queued", "Manque : Camille (Dîner)"],
-      ["whatsapp", "+33622222222", "skipped", "Accord absent · Manque : Camille (Dîner)"],
+      // Camille is written to for herself and, as the group's first recipient, for Sam.
+      ["email", "camille@example.com", "queued", "Manque : sa réponse, Sam [sans coordonnées]"],
+      // Alex is written to directly; Noa, who has answered, and the other numbers are left alone.
+      ["whatsapp", "+33611111111", "queued", "Manque : sa réponse"],
+    ]);
+    // Once Camille has answered, she is thanked and only told about Sam.
+    const later = family([{ guest_id: "p1", event_id: "e1", attending: false, group_id: groupId }]);
+    expect(
+      (await messagePlan(fakeDb(later), reminder, true)).map((d) => [d.destination, d.reason]),
+    ).toEqual([
+      ["+33611111111", "Manque : sa réponse"],
+      ["camille@example.com", "Manque : Sam [a répondu] [sans coordonnées]"],
     ]);
     const answered = world({
       wedding_responses: [{ guest_id: "p1", event_id: "e1", attending: true, group_id: groupId }],
@@ -730,7 +770,13 @@ describe("Messages programmed for later", () => {
   it("works out the recipients when the time has come, sends, and leaves later messages alone", async () => {
     connect();
     const sent = services();
-    const tables = world({ wedding_sends: [programmed(past), programmed(future)] });
+    // Camille owes an answer, and gave the number that agreed to WhatsApp messages.
+    const tables = world({
+      wedding_sends: [programmed(past), programmed(future)],
+      wedding_guests: [
+        { id: "p1", name: "Camille", group_id: groupId, email: "", whatsapp: "+33611111111" },
+      ],
+    });
     const db = fakeDb(tables);
     const run = await runDueSends(db, "https://autre.example");
     expect(run).toEqual({ planned: 1, sent: 2, failed: 0, remaining: 0 });
@@ -739,14 +785,15 @@ describe("Messages programmed for later", () => {
     ).toEqual([
       ["due", "email", "sent"],
       ["due", "whatsapp", "sent"],
-      ["due", "whatsapp", "skipped"],
     ]);
-    // Links use the site's own address kept in the settings, and the reminder names what is missing.
-    expect(String(sent[0]?.body["html"])).toContain('href="https://site.example/"');
-    expect(String(sent[0]?.body["html"])).toContain("Camille (Dîner)");
+    // Links use the site's own address kept in the settings and open the reply; the reminder
+    // says what is missing, in the reader's language.
+    expect(String(sent[0]?.body["html"])).toContain('href="https://site.example/reponse#replies"');
+    expect(String(sent[0]?.body["html"])).toContain("Il nous manque encore votre réponse.");
     expect(JSON.stringify(sent[1]?.body)).toContain(
-      "Pensez à répondre. We are still waiting for the reply of: Camille (Dîner)",
+      "Pensez à répondre. We are still missing your reply.",
     );
+    expect(JSON.stringify(sent[1]?.body)).toContain("https://site.example/reponse#replies");
     // Its recipients are fixed: it is no longer a programmed message, the later one still is.
     expect(tables["wedding_sends"]?.map((send) => [send["id"], send["scheduled_at"]])).toEqual([
       ["due", null],
@@ -896,6 +943,184 @@ describe("The sign-in account behind an invited address", () => {
       "u1",
     );
     expect(accounts.createUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("A recipient's personal link", () => {
+  const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+  const account = () => {
+    for (const call of Object.values(accounts)) call.mockReset();
+    accounts.createUser.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+    accounts.getUserById.mockResolvedValue({
+      data: { user: { id: "u1", email: "camille@example.com" } },
+      error: null,
+    });
+  };
+  const recipient = (tables: Record<string, Row[]>) => tables["invitation_recipients"]?.[0] ?? {};
+
+  it("is the same in every message, and only its fingerprint is kept", async () => {
+    account();
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "cle-du-serveur";
+    const tables = world();
+    const db = fakeDb(tables);
+    const first = await personalToken(db, "r1");
+    expect(first).toMatch(/^[a-f0-9]{64}$/);
+    // What is stored is what the link is looked up by, never the link itself.
+    expect(recipient(tables)).toMatchObject({ user_id: "u1", token_hash: sha256(first) });
+    expect(JSON.stringify(tables)).not.toContain(first);
+    // A later message hands out the same link: the earlier message keeps working,
+    // and the sessions opened with it stay open.
+    expect(await personalToken(db, "r1")).toBe(first);
+    expect(recipient(tables)["access_valid_after"]).toBe("2026-01-01T00:00:00.000Z");
+    // It cannot be worked out without the server's own key.
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "autre-cle";
+    expect(await personalToken(fakeDb(world()), "r1")).not.toBe(first);
+    delete process.env["SUPABASE_SERVICE_ROLE_KEY"];
+    await expect(personalToken(fakeDb(world()), "r1")).rejects.toThrow(
+      "Lien personnel indisponible.",
+    );
+  });
+
+  it("replaces once a link made before links were worked out", async () => {
+    account();
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "cle-du-serveur";
+    const tables = world();
+    Object.assign(recipient(tables), { user_id: "u1", token_hash: "f".repeat(64) });
+    const token = await personalToken(fakeDb(tables), "r1");
+    expect(recipient(tables)).toMatchObject({
+      token_hash: sha256(token),
+      access_valid_after: "2026-01-01T00:00:00.000Z",
+    });
+  });
+
+  it("changes when the administrators ask for a new one, which closes the old one", async () => {
+    account();
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "cle-du-serveur";
+    const tables = world();
+    const db = fakeDb(tables);
+    const before = await personalToken(db, "r1");
+    const renewed = await issuePersonalToken(db, "r1");
+    expect(renewed).not.toBe(before);
+    expect(recipient(tables)).toMatchObject({ token_hash: sha256(renewed), revoked_at: null });
+    // Sessions opened before this instant are closed with the old link.
+    expect(Date.parse(String(recipient(tables)["access_valid_after"]))).toBeGreaterThan(
+      Date.parse("2026-01-01T00:00:00.000Z"),
+    );
+    // From then on, messages carry the new link.
+    expect(await personalToken(db, "r1")).toBe(renewed);
+  });
+
+  const sendTo = async (settings: Row, kind = "announcement@travel") => {
+    account();
+    connect();
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "cle-du-serveur";
+    const sent = services();
+    const tables = world(
+      {
+        wedding_sends: [
+          {
+            id: "s1",
+            subject: "Nouvelles",
+            body: "Bonjour",
+            kind,
+            group_ids: [groupId],
+            channels: ["email", "whatsapp"],
+            dry_run: false,
+            scheduled_at: null,
+          },
+        ],
+        wedding_deliveries: [
+          { channel: "email", destination: "camille@example.com" },
+          { channel: "email", destination: "a@example.com" },
+          { channel: "whatsapp", destination: "+33611111111" },
+        ].map((row, index) => ({
+          id: `d${index + 1}`,
+          send_id: "s1",
+          status: "queued",
+          reason: null,
+          provider_id: null,
+          ...row,
+        })),
+      },
+      settings,
+    );
+    const step = await processSend(fakeDb(tables), "s1", "https://site.example");
+    expect(step).toMatchObject({ sent: 3, failed: 0 });
+    return { sent, token: await personalToken(fakeDb(tables), "r1") };
+  };
+
+  it("opens the page of the message, signed in, from every address and number of the group", async () => {
+    const { sent, token } = await sendTo(ready);
+    const link = `https://site.example/lien/${token}#travel`;
+    // The sign-in address, an address the group gave, and a number the group gave.
+    expect(String(sent[0]?.body["html"])).toContain(`href="${link}"`);
+    expect(String(sent[0]?.body["html"])).toContain(">Venir et séjourner</a>");
+    expect(String(sent[0]?.body["html"])).toContain("Ce lien est personnel");
+    expect(String(sent[1]?.body["html"])).toContain(`href="${link}"`);
+    expect(JSON.stringify(sent[2]?.body)).toContain(link);
+  });
+
+  it("keeps the sign-in for addresses and numbers the group gave, when the settings say so", async () => {
+    const { sent, token } = await sendTo({ ...ready, contact_links: false });
+    // The person who signs in still gets their own link.
+    expect(String(sent[0]?.body["html"])).toContain(
+      `href="https://site.example/lien/${token}#travel"`,
+    );
+    for (const message of [sent[1], sent[2]]) {
+      expect(JSON.stringify(message?.body)).toContain("https://site.example/reponse#travel");
+      expect(JSON.stringify(message?.body)).not.toContain("/lien/");
+    }
+    // (Written in the group's language: this address is not a sign-in one.)
+    expect(String(sent[1]?.body["html"])).toContain("Sign in with the e-mail address");
+  });
+
+  it("still sends a message whose link cannot be made, but never an invitation", async () => {
+    account();
+    connect();
+    const sent = services();
+    const queue = (kind: string) =>
+      world({
+        wedding_sends: [
+          {
+            id: "s1",
+            subject: "Nouvelles",
+            body: "Bonjour",
+            kind,
+            group_ids: [groupId],
+            channels: ["email"],
+            dry_run: false,
+            scheduled_at: null,
+          },
+        ],
+        wedding_deliveries: [
+          {
+            id: "d1",
+            send_id: "s1",
+            channel: "email",
+            destination: "camille@example.com",
+            status: "queued",
+            reason: null,
+            provider_id: null,
+          },
+        ],
+      });
+    // No server key here: no link can be worked out.
+    const reminder = queue("reminder");
+    expect(await processSend(fakeDb(reminder), "s1", "https://site.example")).toMatchObject({
+      sent: 1,
+      failed: 0,
+    });
+    expect(String(sent[0]?.body["html"])).toContain('href="https://site.example/reponse#replies"');
+    const invitation = queue("invitation");
+    expect(await processSend(fakeDb(invitation), "s1", "https://site.example")).toMatchObject({
+      sent: 0,
+      failed: 1,
+    });
+    expect(invitation["wedding_deliveries"]?.[0]).toMatchObject({
+      status: "failed",
+      reason: "Lien personnel indisponible.",
+    });
+    expect(sent).toHaveLength(1);
   });
 });
 

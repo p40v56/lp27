@@ -2,7 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { composeMail, mailLink, siteOrigin, whatsappLink } from "@/lib/mail";
+import {
+  awaitingLine,
+  composeMail,
+  linkTarget,
+  mailLink,
+  readAwaiting,
+  readSendKind,
+  siteOrigin,
+  whatsappLink,
+  writeAwaiting,
+  writeSendKind,
+} from "@/lib/mail";
 import { readSettings } from "@/lib/wedding-settings";
 import { MessageManager } from "@/components/admin-messages";
 import { SendingSetup } from "@/components/admin-sending";
@@ -57,7 +68,7 @@ describe("E-mail to a guest", () => {
   };
 
   it("carries the personal link behind the invitation button, in the reader's language", () => {
-    const link = mailLink("invitation", "https://lp27.fr", "a".repeat(64));
+    const link = mailLink("card", "https://lp27.fr", "a".repeat(64));
     expect(link).toBe(`https://lp27.fr/lien/${"a".repeat(64)}`);
     const mail = composeMail({ ...base, kind: "invitation", locale: "en", link });
     expect(mail.subject).toBe("Notre mariage");
@@ -94,21 +105,113 @@ describe("E-mail to a guest", () => {
     expect(mail.html.match(/<p style="margin:0 0 16px;line-height:1.6">/g)).toHaveLength(2);
   });
 
-  it("names who is still awaited in a reminder, and points other messages at the site", () => {
-    const reminder = composeMail({
+  it("opens the page a message is about, signed in when it carries a personal link", () => {
+    const token = "b".repeat(64);
+    // With a personal link: straight to the page, and the note asks not to forward it.
+    const direct = composeMail({
       ...base,
       kind: "reminder",
       locale: "fr",
-      link: mailLink("reminder", "https://lp27.fr"),
-      missing: "Camille Exemple (Mariage)",
+      personal: true,
+      link: mailLink("replies", "https://lp27.fr", token),
+      missing: "Il nous manque encore votre réponse.",
     });
-    expect(reminder.html).toContain("Il nous manque encore la réponse de :");
-    expect(reminder.html).toContain("<strong>Camille Exemple (Mariage)</strong>");
-    expect(reminder.html).toContain('href="https://lp27.fr/"');
-    expect(reminder.html).toContain("Connectez-vous avec l’adresse e-mail");
-    expect(mailLink("seating", "https://lp27.fr")).toBe("https://lp27.fr/reponse#seating");
-    // Without a token, an invitation never invents a link.
-    expect(mailLink("invitation", "https://lp27.fr")).toBe("https://lp27.fr/");
+    expect(direct.html).toContain(`href="https://lp27.fr/lien/${token}#replies"`);
+    expect(direct.html).toContain(">Votre réponse</a>");
+    expect(direct.html).toContain("Il nous manque encore votre réponse.");
+    expect(direct.html).toContain("Ce lien est personnel");
+    expect(direct.text).toContain(`Votre réponse : https://lp27.fr/lien/${token}#replies`);
+    // Without one: the same page, behind the sign-in.
+    const plain = composeMail({
+      ...base,
+      kind: "seating",
+      locale: "en",
+      link: mailLink("seating", "https://lp27.fr"),
+    });
+    expect(plain.html).toContain('href="https://lp27.fr/reponse#seating"');
+    expect(plain.html).toContain(">Find my table</a>");
+    expect(plain.html).toContain("Sign in with the e-mail address");
+    // An announcement opens the page chosen for it, by name.
+    const chosen = composeMail({
+      ...base,
+      kind: "announcement",
+      page: "travel",
+      locale: "fr",
+      link: mailLink("travel", "https://lp27.fr"),
+    });
+    expect(chosen.html).toContain(">Venir et séjourner</a>");
+    expect(mailLink("card", "https://lp27.fr")).toBe("https://lp27.fr/");
+    expect(mailLink("card", "https://lp27.fr", token)).toBe(`https://lp27.fr/lien/${token}`);
+  });
+
+  it("keeps the page of an announcement with its kind, and lands a link on that page", () => {
+    expect(writeSendKind("announcement", "travel")).toBe("announcement@travel");
+    expect(writeSendKind("announcement", "card")).toBe("announcement");
+    expect(writeSendKind("reminder", "travel")).toBe("reminder");
+    expect(readSendKind("announcement@travel")).toEqual({ kind: "announcement", page: "travel" });
+    expect(readSendKind("announcement")).toEqual({ kind: "announcement", page: "card" });
+    // The other kinds have their own page, whatever is written after them.
+    expect(readSendKind("reminder@photos")).toEqual({ kind: "reminder", page: "replies" });
+    expect(readSendKind("seating")).toEqual({ kind: "seating", page: "seating" });
+    expect(readSendKind("invitation")).toEqual({ kind: "invitation", page: "card" });
+    expect(readSendKind("announcement@ailleurs")).toEqual({ kind: "announcement", page: "card" });
+    // What follows "#" in a personal link, once its reader is signed in.
+    expect(linkTarget("#replies")).toBe("/reponse#replies");
+    expect(linkTarget("#seating")).toBe("/reponse#seating");
+    expect(linkTarget("")).toBe("/invitation");
+    expect(linkTarget("#card")).toBe("/invitation");
+    expect(linkTarget("#//evil.example")).toBe("/invitation");
+  });
+
+  it("says in each language which replies are still awaited, by case", () => {
+    const none = { self: false, answered: false, names: [], noContact: false, places: 0 };
+    expect(awaitingLine("fr", { ...none, self: true })).toBe(
+      "Il nous manque encore votre réponse.",
+    );
+    expect(
+      awaitingLine("fr", { ...none, self: true, names: ["Alex", "Sam", "Noa"], noContact: true }),
+    ).toBe(
+      "Il nous manque encore votre réponse, ainsi que celle de Alex, Sam et Noa. Nous n’avons pas de coordonnées pour leur écrire directement.",
+    );
+    expect(awaitingLine("fr", { ...none, answered: true, names: ["Sam"], noContact: true })).toBe(
+      "Nous avons bien reçu votre réponse, merci ! Il nous manque encore celle de Sam. Nous n’avons pas de coordonnées pour leur écrire directement.",
+    );
+    expect(awaitingLine("en", { ...none, names: ["Alex", "Sam"] })).toBe(
+      "We are still missing the reply of Alex and Sam.",
+    );
+    expect(awaitingLine("fr", { ...none, self: true, places: 1 })).toBe(
+      "Il nous manque encore votre réponse. Il reste aussi une place supplémentaire à confirmer.",
+    );
+    expect(awaitingLine("en", { ...none, places: 2 })).toBe(
+      "There are also 2 additional places to confirm.",
+    );
+    for (const locale of ["ar", "ar-Latn"] as const)
+      expect(awaitingLine(locale, { ...none, self: true, names: ["Sam"] })).toContain("Sam");
+  });
+
+  it("keeps a reminder's case as one readable line, and reads it back", () => {
+    const cases = [
+      { self: true, answered: false, names: [], noContact: false, places: 0 },
+      { self: true, answered: false, names: ["Alex", "Sam"], noContact: true, places: 2 },
+      { self: false, answered: true, names: ["Sam"], noContact: true, places: 0 },
+      { self: false, answered: false, names: [], noContact: false, places: 1 },
+    ];
+    expect(cases.map(writeAwaiting)).toEqual([
+      "Manque : sa réponse",
+      "Manque : sa réponse, Alex, Sam, 2 place(s) supplémentaire(s) [sans coordonnées]",
+      "Manque : Sam [a répondu] [sans coordonnées]",
+      "Manque : 1 place(s) supplémentaire(s)",
+    ]);
+    for (const one of cases) expect(readAwaiting(writeAwaiting(one))).toEqual(one);
+    // Found after another reason, and absent from a message that is no reminder.
+    expect(readAwaiting("Accord absent · Manque : sa réponse")?.self).toBe(true);
+    expect(readAwaiting("Simulation : aucun envoi réel")).toBeNull();
+    expect(readAwaiting(null)).toBeNull();
+    // A line written before reminders went to each person still reads as names.
+    expect(readAwaiting("Manque : Camille (Dîner), Alex (Dîner)")).toMatchObject({
+      self: false,
+      names: ["Camille (Dîner)", "Alex (Dîner)"],
+    });
   });
 
   it("accepts only the site's own secure address as the base of its links", () => {
@@ -209,6 +312,7 @@ describe("Sending a message for real", () => {
         body: "Bonjour",
         channels: ["email", "whatsapp"],
         kind: "announcement",
+        page: "card",
       },
     });
     expect(calls.carryOn).toHaveBeenCalledTimes(2);
@@ -377,6 +481,7 @@ describe("Sending a message for real", () => {
         body: "Bonjour",
         channels: ["email", "whatsapp"],
         kind: "announcement",
+        page: "card",
         at: new Date("2027-03-01T09:00").toISOString(),
         origin: window.location.origin,
       },
@@ -585,7 +690,9 @@ describe("Sending settings", () => {
         refresh={vi.fn()}
       />,
     );
-    expect(screen.getByText(/Compte WhatsApp Business pas encore relié au projet/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Compte WhatsApp Business pas encore relié au projet/),
+    ).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Votre numéro WhatsApp, pour le test"), {
       target: { value: "+33612345678" },
     });

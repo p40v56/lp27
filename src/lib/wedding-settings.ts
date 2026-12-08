@@ -44,6 +44,12 @@ export type WeddingSettings = {
    * authenticator app). On unless it was switched off on purpose.
    */
   adminTwoStep: boolean;
+  /**
+   * A message sent to an address or a number a group gave for one of its members opens
+   * the group's space without sign-in, like a message to a sign-in address. On unless
+   * switched off: such a link gives the group's access to whoever holds that address.
+   */
+  contactLinks: boolean;
 };
 
 /** A template name as WhatsApp accepts it: lower-case letters, digits and underscores. */
@@ -159,6 +165,7 @@ export function readSettings(values: unknown): WeddingSettings {
     whatsappVerified: source["whatsapp_verified"] === true,
     whatsappEnabled: source["whatsapp_enabled"] === true,
     adminTwoStep: source["admin_two_step"] !== false,
+    contactLinks: source["contact_links"] !== false,
   };
 }
 

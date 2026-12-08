@@ -5,9 +5,20 @@
 // addresses (with the server's access): the caller hands in the database client.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
-import { groupState, guestText, missingReplies, uniqueDestinations } from "./wedding-rules";
+import { groupState, missingReplies, uniqueDestinations } from "./wedding-rules";
 import { readSettings, templateLanguageFor } from "./wedding-settings";
-import { composeMail, mailLink, missingLine, siteOrigin, type MailKind } from "./mail";
+import {
+  awaitingLine,
+  composeMail,
+  mailLink,
+  readAwaiting,
+  readSendKind,
+  siteOrigin,
+  writeAwaiting,
+  type LinkPage,
+  type MailKind,
+} from "./mail";
+import { groupReferent, reminderPlan } from "./reminders";
 import { recipientIdentityChanged } from "./invitation-input";
 import { whatsappParam, type DeliveryChange } from "./delivery-events";
 import type { WeddingLocale } from "./wedding-copy";
@@ -53,10 +64,11 @@ export type MessageInput = {
   body: string;
   channels: ("email" | "whatsapp")[];
   kind: MailKind;
+  /** For an announcement: the page of the guest space its link opens. */
+  page?: LinkPage | undefined;
 };
 
 export const manualWhatsApp = "WhatsApp : envoi à la main";
-const missingPrefix = "Manque : ";
 
 /**
  * Who a message goes to, worked out the same way for a preview, a simulation,
@@ -72,15 +84,34 @@ export async function messagePlan(c: Client, data: MessageInput, whatsappAuto: b
     checked(
       await c
         .from("invitation_recipients")
-        .select("sign_in_email,group_id,preferred_language,revoked_at")
+        .select("name,sign_in_email,group_id,preferred_language,recipient_slot,revoked_at")
         .in("group_id", data.groups)
         .is("revoked_at", null),
     ) ?? [];
-  // A reminder goes only to groups that still owe an answer, and names what is missing.
-  const missing = new Map<string, string>();
-  if (data.kind === "reminder") {
+  type Row = {
+    channel: string;
+    destination: string;
+    consent_at: string | null;
+    opted_out: boolean;
+    detail: string;
+  };
+  let rows: Row[];
+  // An invitation carries a personal link: it only ever goes to the address that signs in.
+  if (data.kind === "invitation")
+    rows = recipients.map((r) => ({
+      channel: "email",
+      destination: r.sign_in_email,
+      consent_at: null,
+      opted_out: false,
+      detail: "Lien personnel ajouté à l’envoi",
+    }));
+  // A reminder is written to each person who still owes a reply, and says what is missing.
+  else if (data.kind === "reminder") {
     const [guests, eligibility, responses, slots, events] = await Promise.all([
-      c.from("wedding_guests").select("id,name,group_id").in("group_id", data.groups),
+      c
+        .from("wedding_guests")
+        .select("id,name,group_id,email,whatsapp")
+        .in("group_id", data.groups),
       allRows((from, to) =>
         c.from("event_eligibility").select("*").order("guest_id").order("event_id").range(from, to),
       ),
@@ -98,62 +129,37 @@ export async function messagePlan(c: Client, data: MessageInput, whatsappAuto: b
     const allSlots = checked(slots) ?? [],
       allGuests = checked(guests) ?? [],
       allEvents = checked(events) ?? [];
+    const members: typeof allGuests = [];
+    const missing: { groupId: string; guestIds: string[]; places: number }[] = [];
     for (const groupId of data.groups) {
       const groupSlots = allSlots.filter((s) => s.group_id === groupId);
-      const members = allGuests.filter(
+      const people = allGuests.filter(
         (g) =>
           g.group_id === groupId &&
           !groupSlots.some((s) => s.guest_id === g.id && s.state === "declined"),
       );
+      members.push(...people);
       const eligible = eligibility.filter(
         (e) =>
-          members.some((g) => g.id === e.guest_id) && allEvents.some((v) => v.id === e.event_id),
+          people.some((g) => g.id === e.guest_id) && allEvents.some((v) => v.id === e.event_id),
       );
       const replies = responses.filter((r) => r.group_id === groupId);
       if (groupState(eligible, replies, groupSlots) === "complete") continue;
       const open = missingReplies(eligible, replies, groupSlots);
-      const lines = open.unanswered.map(
-        (e) =>
-          `${members.find((g) => g.id === e.guest_id)?.name ?? ""} (${guestText(allEvents.find((v) => v.id === e.event_id)?.name, "fr")})`,
-      );
-      if (open.openSlots) lines.push(`${open.openSlots} place(s) supplémentaire(s)`);
-      if (lines.length) missing.set(groupId, lines.join(", "));
+      missing.push({
+        groupId,
+        guestIds: [...new Set(open.unanswered.map((e) => e.guest_id))],
+        places: open.openSlots,
+      });
     }
-  }
-  const awaited = (groupId: string) => `${missingPrefix}${missing.get(groupId)}`;
-  type Row = {
-    channel: string;
-    destination: string;
-    consent_at: string | null;
-    opted_out: boolean;
-    detail: string;
-  };
-  const byMail = (groups: (groupId: string) => boolean, detail: (groupId: string) => string) =>
-    recipients
-      .filter((r) => groups(r.group_id))
-      .map((r): Row => ({
-        channel: "email",
-        destination: r.sign_in_email,
-        consent_at: null,
-        opted_out: false,
-        detail: detail(r.group_id),
-      }));
-  let rows: Row[];
-  // An invitation carries a personal link: it only ever goes to the address that signs in.
-  if (data.kind === "invitation")
-    rows = byMail(
-      () => true,
-      () => "Lien personnel ajouté à l’envoi",
-    );
-  // A reminder goes to that same address and, by WhatsApp, to the numbers the group gave.
-  else if (data.kind === "reminder")
-    rows = [
-      ...byMail((groupId) => missing.has(groupId), awaited),
-      ...contacts
-        .filter((r) => r.channel === "whatsapp" && missing.has(r.group_id))
-        .map((r) => ({ ...r, detail: awaited(r.group_id) })),
-    ];
-  else rows = contacts.map((r) => ({ ...r, detail: "" }));
+    rows = reminderPlan({
+      channels: data.channels,
+      recipients,
+      guests: members,
+      missing,
+      contacts,
+    }).map((r) => ({ ...r, detail: writeAwaiting(r.awaiting) }));
+  } else rows = contacts.map((r) => ({ ...r, detail: "" }));
   return uniqueDestinations(
     rows
       .filter((r) => data.channels.includes(r.channel as "email" | "whatsapp"))
@@ -179,9 +185,9 @@ export async function messagePlan(c: Client, data: MessageInput, whatsappAuto: b
 /** What stands between the settings and a real e-mail; empty when everything is ready. */
 export function emailBlock(values: unknown) {
   const config = readSettings(values);
-  if (!config.senderEmail) return "Indiquez l’adresse d’expédition dans les réglages d’envoi.";
+  if (!config.senderEmail) return "Indiquez l’adresse d’expédition dans « Réglages Emails ».";
   if (!config.senderVerified) return "Envoyez d’abord un e-mail de test réussi.";
-  if (!config.sendingEnabled) return "L’envoi réel est désactivé dans les réglages d’envoi.";
+  if (!config.sendingEnabled) return "L’envoi réel est désactivé dans « Réglages Emails ».";
   if (!process.env["LOVABLE_API_KEY"] || !process.env["RESEND_API_KEY"])
     return "Le service d’e-mail n’est pas connecté au projet.";
   return "";
@@ -197,7 +203,7 @@ export function whatsappBlock(values: unknown) {
   const config = readSettings(values);
   if (!whatsappConnected()) return "WhatsApp n’est pas connecté au projet.";
   if (!config.whatsappTemplate)
-    return "Indiquez le nom du modèle WhatsApp dans les réglages d’envoi.";
+    return "Indiquez le nom du modèle WhatsApp dans « Réglages WhatsApp ».";
   if (!config.whatsappVerified) return "Envoyez d’abord un message WhatsApp de test réussi.";
   if (!config.whatsappEnabled) return "L’envoi WhatsApp automatique est désactivé.";
   return "";
@@ -432,34 +438,73 @@ export async function recipientAccount(recipient: {
   return userId;
 }
 
+const hex = (bytes: Uint8Array) =>
+  Array.from(bytes, (n) => n.toString(16).padStart(2, "0")).join("");
+
 /**
- * Gives a recipient a new personal link. The link issued before stops working, and
- * sessions opened with it are closed: there is only ever one valid link per recipient.
+ * The personal link of a recipient, worked out rather than drawn at random: the
+ * same recipient gets the same link in every message, so a later message never
+ * breaks the link of an earlier one. Only its fingerprint is kept in the
+ * database. It changes when the access is renewed (validAfter moves), and it
+ * cannot be worked out without the server's own key.
  */
-export async function issuePersonalToken(client: Client, recipientId: string) {
+async function linkToken(recipientId: string, validAfter: string) {
+  const secret = process.env["SUPABASE_SERVICE_ROLE_KEY"] ?? "";
+  if (!secret) throw new Error("Lien personnel indisponible.");
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const stamp = new Date(validAfter).getTime();
+  return hex(
+    new Uint8Array(
+      await crypto.subtle.sign("HMAC", key, encoder.encode(`lp27-link:${recipientId}:${stamp}`)),
+    ),
+  );
+}
+
+/**
+ * A recipient's personal link. renew: a new link is made, the one before stops
+ * working and the sessions opened with it are closed. Otherwise the current
+ * link is handed out again, and written down only if the database does not
+ * hold it yet (a link from before links were worked out is replaced once).
+ */
+export async function personalToken(client: Client, recipientId: string, renew = false) {
   const recipient = required(
     checked(await client.from("invitation_recipients").select("*").eq("id", recipientId).single()),
   );
   const userId = await recipientAccount(recipient);
-  const hex = (bytes: Uint8Array) =>
-    Array.from(bytes, (n) => n.toString(16).padStart(2, "0")).join("");
-  const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+  const validAfter = renew
+    ? new Date(Math.ceil(Date.now() / 1000) * 1000).toISOString()
+    : recipient.access_valid_after;
+  const token = await linkToken(recipient.id, validAfter);
   const hash = hex(
     new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))),
   );
-  checked(
-    await client
-      .from("invitation_recipients")
-      .update({
-        user_id: userId,
-        token_hash: hash,
-        revoked_at: null,
-        access_valid_after: new Date(Math.ceil(Date.now() / 1000) * 1000).toISOString(),
-      })
-      .eq("id", recipientId),
-  );
+  if (renew || recipient.token_hash !== hash || recipient.user_id !== userId)
+    checked(
+      await client
+        .from("invitation_recipients")
+        .update({
+          user_id: userId,
+          token_hash: hash,
+          ...(renew ? { revoked_at: null, access_valid_after: validAfter } : {}),
+        })
+        .eq("id", recipientId),
+    );
   return token;
 }
+
+/**
+ * Gives a recipient a new personal link. The link issued before stops working, and
+ * sessions opened with it are closed: there is only ever one valid link per recipient.
+ */
+export const issuePersonalToken = (client: Client, recipientId: string) =>
+  personalToken(client, recipientId, true);
 
 /** How many messages one call sends at most, to stay well within the time a call may take. */
 export const sendBatch = 5;
@@ -501,7 +546,7 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
     if (held) throw new Error(blocked);
     return { sent: 0, failed: 0, slowed: false, remaining: 0, blocked: "" };
   }
-  const kind = send.kind as MailKind;
+  const { kind, page } = readSendKind(send.kind);
   const waiting =
     checked(
       await c
@@ -524,7 +569,7 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
     : (checked(
         await c
           .from("invitation_recipients")
-          .select("id,group_id,preferred_language,sign_in_email")
+          .select("id,group_id,preferred_language,sign_in_email,recipient_slot")
           .in("group_id", send.group_ids)
           .is("revoked_at", null),
       ) ?? []);
@@ -567,12 +612,11 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
       locale(recipient?.preferred_language) ??
       locale(group?.preferred_language) ??
       config.defaultLanguage;
-    const reason = delivery.reason ?? "";
-    const at = reason.indexOf(missingPrefix);
-    const missing = kind === "reminder" && at >= 0 ? reason.slice(at + missingPrefix.length) : "";
+    const awaiting = kind === "reminder" ? readAwaiting(delivery.reason) : null;
+    const missing = awaiting ? awaitingLine(language, awaiting) : "";
     // Someone who withdrew their agreement since the message was prepared receives nothing.
-    // (An invitation or a reminder by e-mail goes to the sign-in address, which is not a contact.)
-    const personalMail = !whatsapp && (kind === "invitation" || kind === "reminder");
+    // (An invitation or a reminder to a sign-in address is not written to a contact.)
+    const personalMail = !whatsapp && !!recipient && (kind === "invitation" || kind === "reminder");
     const withdrawn = personalMail
       ? ""
       : contact?.opted_out
@@ -591,28 +635,39 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
     }
     let outcome: Outcome;
     try {
+      if (kind === "invitation" && !recipient)
+        throw new Error("Destinataire introuvable ou accès révoqué.");
+      // The link opens the page meant, already signed in. At a sign-in address it is that
+      // person's own link; at an address or a number the group gave for one of its members,
+      // it is the link of the group's first recipient, when the settings allow it.
+      const holder =
+        recipient ??
+        (config.contactLinks && group ? groupReferent(recipients, group.id) : undefined);
+      let token: string | undefined;
+      try {
+        token = holder ? await personalToken(c, holder.id) : undefined;
+      } catch (error) {
+        // An invitation is nothing without its link; any other message still leaves, with the sign-in.
+        if (kind === "invitation") throw error;
+      }
+      const link = mailLink(page, origin, token);
       if (whatsapp) {
         outcome = await deliverWhatsApp({
           to: delivery.destination,
           template: config.whatsappTemplate,
           language: templateLanguageFor(config, language),
-          text: missing ? `${send.body} ${missingLine(language, missing)}` : send.body,
-          // A number is not an identity: a WhatsApp message never carries a personal link.
-          link: mailLink(kind === "invitation" ? "announcement" : kind, origin),
+          text: missing ? `${send.body} ${missing}` : send.body,
+          link,
         });
       } else {
-        if (kind === "invitation" && !recipient)
-          throw new Error("Destinataire introuvable ou accès révoqué.");
-        const token =
-          kind === "invitation" && recipient
-            ? await issuePersonalToken(c, recipient.id)
-            : undefined;
         const mail = composeMail({
           kind,
+          page,
+          personal: !!token,
           subject: send.subject,
           body: send.body,
           locale: language,
-          link: mailLink(kind, origin, token),
+          link,
           coupleNames: config.coupleNames,
           ...(missing ? { missing } : {}),
         });
@@ -707,7 +762,7 @@ export async function runDueSends(c: Client, requestOrigin: string, limit = send
             (channel): channel is "email" | "whatsapp" =>
               channel === "email" || channel === "whatsapp",
           ),
-          kind: send.kind as MailKind,
+          kind: readSendKind(send.kind).kind,
         },
         !whatsappBlock(settings),
       );

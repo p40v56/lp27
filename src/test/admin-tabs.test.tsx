@@ -79,7 +79,16 @@ vi.mock("@/lib/wedding.functions", () => ({
   uploadInvitationArt: vi.fn(),
 }));
 
-afterEach(cleanup);
+const downloads = vi.hoisted(() => ({ xlsx: vi.fn() }));
+vi.mock("@/lib/xlsx", async (original) => ({
+  ...(await original<typeof import("@/lib/xlsx")>()),
+  downloadXlsx: downloads.xlsx,
+}));
+
+afterEach(() => {
+  cleanup();
+  downloads.xlsx.mockReset();
+});
 
 describe("Administrators' tabs", () => {
   it("shows content under every tab of the menu", async () => {
@@ -97,6 +106,8 @@ describe("Administrators' tabs", () => {
     expect(tabs.map((tab) => tab.textContent)).toContain("Venir et séjourner");
     expect(tabs.map((tab) => tab.textContent)).toContain("Dress code");
     expect(tabs.map((tab) => tab.textContent)).toContain("Invitation");
+    // Services are no longer a page of their own.
+    expect(tabs.map((tab) => tab.textContent)).not.toContain("Services");
     for (const tab of tabs) {
       fireEvent.click(tab);
       // Each tab brings at least one section title of its own below the menu.
@@ -112,6 +123,36 @@ describe("Administrators' tabs", () => {
         `tab "${tab.textContent}"`,
       ).toBeNull();
     }
+  });
+
+  it("offers every export as an Excel workbook", async () => {
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <Suspense fallback={<p>…</p>}>
+          <AdminDashboard email="admin@example.com" />
+        </Suspense>
+      </QueryClientProvider>,
+    );
+    const menu = await screen.findByRole("navigation", { name: "Administration" });
+    fireEvent.click(within(menu).getByRole("button", { name: "Exports" }));
+    expect(
+      (await screen.findAllByRole("heading", { level: 3 })).map((title) => title.textContent),
+    ).toEqual(["Traiteur", "Réponses invités", "Chansons", "Toutes les données"]);
+    for (const button of screen.getAllByRole("button", { name: "Télécharger" }))
+      fireEvent.click(button);
+    expect(
+      downloads.xlsx.mock.calls.map(([name, sheets]) => [
+        name,
+        (sheets as { name: string }[]).map((sheet) => sheet.name).slice(0, 2),
+      ]),
+    ).toEqual([
+      ["traiteur.xlsx", ["Traiteur"]],
+      ["reponses-invites.xlsx", ["Réponses invités"]],
+      ["chansons.xlsx", ["Chansons"]],
+      ["mariage-export.xlsx", ["Groupes", "Invités"]],
+    ]);
   });
 
   it("opens the travel and dress code editors", async () => {

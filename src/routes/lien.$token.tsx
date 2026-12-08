@@ -3,6 +3,7 @@ import { useState,useEffect,useRef } from 'react';
 import { useServerFn } from '@tanstack/react-start';
 import { useQueryClient } from '@tanstack/react-query';
 import { claimInvitation } from '@/lib/wedding.functions';
+import { linkTarget } from '@/lib/mail';
 import { supabase } from '@/integrations/supabase/client';
 import { PublicPostcard } from '@/components/public-postcard';
 import { Button } from '@/components/ui/button';
@@ -19,7 +20,8 @@ function PersonalLink(){
    const session=await pending;if(!active)return;
    localStorage.removeItem('wedding-seating');await cache.cancelQueries();cache.clear();
    const {error}=await supabase.auth.setSession(session);if(error)throw error;
-   window.location.replace('/invitation');
+   // The link may name the page it was sent for ("#replies"): the reader lands there, signed in.
+   window.location.replace(linkTarget(window.location.hash));
   }catch{if(active)setError(true);}})();
   return()=>{active=false;};
  },[token,claim,cache]);

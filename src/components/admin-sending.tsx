@@ -91,7 +91,7 @@ function MailSetup({ data, act, busy, refresh }: Props) {
   return (
     <section className="mb-14 max-w-3xl border-b pb-10" aria-labelledby="sending-setup">
       <h2 id="sending-setup" className="font-display text-3xl">
-        Réglages d’envoi
+        Réglages Emails
       </h2>
       <p className="mt-3 text-sm text-muted-foreground">
         Les e-mails partent de cette adresse, qui doit appartenir au domaine vérifié chez votre
@@ -237,7 +237,7 @@ function WhatsAppSetup({ data, act, busy, refresh }: Props) {
   return (
     <section className="mb-14 max-w-3xl border-b pb-10" aria-labelledby="whatsapp-setup">
       <h2 id="whatsapp-setup" className="font-display text-3xl">
-        WhatsApp automatique
+        Réglages WhatsApp
       </h2>
       <p className="mt-3 text-sm text-muted-foreground">
         WhatsApp n’accepte, pour écrire le premier, qu’un modèle de message approuvé à l’avance. Le

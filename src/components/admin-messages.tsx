@@ -18,7 +18,7 @@ import {
   type ManagementData,
 } from "@/lib/wedding.functions";
 import { readSettings } from "@/lib/wedding-settings";
-import { whatsappLink } from "@/lib/mail";
+import { mailLink, readSendKind, whatsappLink, type LinkPage } from "@/lib/mail";
 
 export type MessageKind = "announcement" | "reminder" | "invitation" | "seating";
 export type MessagePreset = { kind: MessageKind; groups: string[]; subject: string; body: string };
@@ -38,6 +38,17 @@ const languageNames: Record<string, string> = {
   "ar-Latn": "libanais latin",
 };
 const manualWhatsApp = "WhatsApp : envoi à la main";
+/** The pages a message's link can open, as the administrators know them. */
+const pageNames: { value: LinkPage; label: string }[] = [
+  { value: "card", label: "Le faire-part" },
+  { value: "itinerary", label: "Le programme" },
+  { value: "replies", label: "Votre réponse" },
+  { value: "dresscode", label: "Dress code" },
+  { value: "travel", label: "Venir et séjourner" },
+  { value: "playlist", label: "Vos chansons" },
+  { value: "seating", label: "Trouver ma table" },
+  { value: "photos", label: "Anecdote" },
+];
 const channelNames: Record<string, string> = { email: "E-mail", whatsapp: "WhatsApp" };
 const when = (instant: string) =>
   new Date(instant).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
@@ -48,13 +59,17 @@ const when = (instant: string) =>
  * time with the count shown as it goes, or programmes it for a later time.
  * WhatsApp leaves on its own once its template is set up and switched on;
  * until then it is written by hand: a link opens the chat with the text ready.
- * A reminder lists only groups that still owe an answer.
+ * A reminder is written to each person who still owes an answer; the link of
+ * every message opens the page it is about.
  */
 export function MessageManager({ data, preset }: { data: ManagementData; preset?: MessagePreset }) {
   const prepare = useServerFn(prepareMessage);
   const cache = useQueryClient();
   const [groups, setGroups] = useState<string[]>(preset?.groups ?? []);
   const [kind, setKind] = useState<MessageKind>(preset?.kind ?? "announcement");
+  // The page an announcement's link opens; the other kinds each have their own.
+  const [chosenPage, setChosenPage] = useState<LinkPage>("card");
+  const page = kind === "announcement" ? chosenPage : readSendKind(kind).page;
   const [subject, setSubject] = useState(preset?.subject ?? "");
   const [body, setBody] = useState(preset?.body ?? "");
   const [channels, setChannels] = useState<("email" | "whatsapp")[]>(["email", "whatsapp"]);
@@ -75,8 +90,10 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
   const whatsappAuto =
     settings.whatsappEnabled && settings.whatsappVerified && !!settings.whatsappTemplate;
   const languages = [...new Set(data.groups.map((g) => g.preferred_language))];
-  // What a hand-written WhatsApp message says: the text, then the way to the site.
-  const whatsappText = (text: string) => `${text}\n\n${window.location.origin}/`;
+  // What a hand-written WhatsApp message says: the text, then the way to the page meant.
+  // (Written by hand, it carries no personal link: its reader signs in.)
+  const whatsappText = (text: string, to: LinkPage = page) =>
+    `${text}\n\n${mailLink(to, window.location.origin)}`;
 
   /** Sends what is waiting for one message, a few at a time, until nothing is left. */
   async function run(sendId: string, total: number) {
@@ -121,15 +138,11 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
     ]
       .filter(Boolean)
       .join(" et ");
-    const warning =
-      kind === "invitation"
-        ? "\n\nChaque destinataire reçoit un nouveau lien personnel : les liens déjà transmis cesseront de fonctionner."
-        : "";
-    if (!window.confirm(`Envoyer réellement ce message à ${target} ?${warning}`)) return;
+    if (!window.confirm(`Envoyer réellement ce message à ${target} ?`)) return;
     setBusy(true);
     setMessage("");
     try {
-      const started = await begin({ data: { groups, subject, body, channels, kind } });
+      const started = await begin({ data: { groups, subject, body, channels, kind, page } });
       setPreview(null);
       await run(started.sendId, started.queued);
     } catch (e) {
@@ -152,6 +165,7 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
           body,
           channels,
           kind,
+          page,
           at: instant.toISOString(),
           origin: window.location.origin,
         },
@@ -206,7 +220,9 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
     setBusy(true);
     setMessage("");
     try {
-      const result = await prepare({ data: { groups, subject, body, channels, kind, record } });
+      const result = await prepare({
+        data: { groups, subject, body, channels, kind, page, record },
+      });
       setPreview(result);
       if (record) {
         await cache.invalidateQueries({ queryKey: ["wedding-management"] });
@@ -245,6 +261,20 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
               { value: "seating", label: "Placement du jour J" },
             ]}
           />
+          <div className="mt-4">
+            {kind === "announcement" ? (
+              <Choice
+                label="Le lien du message ouvre"
+                value={chosenPage}
+                onChange={(v) => setChosenPage(v as LinkPage)}
+                options={pageNames}
+              />
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Le lien du message ouvre : {pageNames.find((p) => p.value === page)?.label}.
+              </p>
+            )}
+          </div>
           <Button
             type="button"
             variant="link"
@@ -301,8 +331,10 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
           </Field>
           {kind === "reminder" && (
             <p className="text-xs text-muted-foreground">
-              Un rappel n’est adressé qu’aux groupes sans réponse ou partiels, et précise ce qui
-              manque à chacun.
+              Un rappel est écrit à chaque personne dont la réponse manque, à l’adresse ou au numéro
+              qu’elle a donné. Sans coordonnées pour elle, c’est le premier destinataire de son
+              groupe qui est prévenu, avec le nom des personnes concernées. Le message précise à
+              chacun ce qui manque.
             </p>
           )}
           {whatsappAuto && channels.includes("whatsapp") && (
@@ -422,7 +454,10 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
                       {d.channel === "whatsapp" && d.reason?.startsWith(manualWhatsApp) && (
                         <a
                           className="ms-2 inline-flex items-center gap-1 text-primary underline underline-offset-4"
-                          href={whatsappLink(d.destination, whatsappText(send.body))}
+                          href={whatsappLink(
+                            d.destination,
+                            whatsappText(send.body, readSendKind(send.kind).page),
+                          )}
                           target="_blank"
                           rel="noopener noreferrer"
                         >

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, Choice } from "./wedding-fields";
+import { SpotifyCheck } from "./admin-spotify";
 import {
   instantToZonedTime,
   mealCountLimit,
@@ -130,11 +131,14 @@ export function SettingsManager({
             onChange={(v) => setLanguage(v as WeddingLocale)}
             options={languages}
           />
+          <label className="flex items-center gap-3 text-sm sm:col-span-2">
+            <Checkbox checked={rsvpOpen} onCheckedChange={(v) => setRsvpOpen(v === true)} />
+            Réponses ouvertes (décocher après le mariage ou pour clore les réponses)
+          </label>
         </fieldset>
-        <fieldset className="grid gap-5 sm:grid-cols-2">
-          <legend className="mb-5 font-display text-2xl">Réponses et chansons</legend>
-          <div className="space-y-3 sm:col-span-2">
-            <p className="text-sm">Plats proposés aux invités</p>
+        <fieldset>
+          <legend className="mb-5 font-display text-2xl">Plats proposés aux invités</legend>
+          <div className="space-y-3">
             {meals.map((meal, index) => (
               <div key={index} className="flex gap-2">
                 <Input
@@ -171,7 +175,10 @@ export function SettingsManager({
               Sans plat dans cette liste, les invités écrivent leur choix librement.
             </p>
           </div>
-          <div className="space-y-5">
+        </fieldset>
+        <fieldset>
+          <legend className="mb-5 font-display text-2xl">Spotify</legend>
+          <div className="max-w-md space-y-5">
             <Field label="Dernier jour pour modifier les chansons">
               <Input type="date" value={cutoff} onChange={(e) => setCutoff(e.target.value)} />
             </Field>
@@ -182,40 +189,81 @@ export function SettingsManager({
               />
               Une chanson au moins est obligatoire pour qui vient
             </label>
-            <label className="flex items-center gap-3 text-sm">
-              <Checkbox checked={rsvpOpen} onCheckedChange={(v) => setRsvpOpen(v === true)} />
-              Réponses ouvertes (décocher après le mariage ou pour clore les réponses)
-            </label>
           </div>
+          <SpotifyCheck />
         </fieldset>
-        <fieldset className="grid gap-5 sm:grid-cols-2">
-          <legend className="mb-5 font-display text-2xl">Le jour J</legend>
-          <Choice
-            label="Mode jour J"
-            value={mode}
-            onChange={(v) => setMode(v as WeddingDayMode)}
-            options={[
-              { value: "auto", label: "Automatique, le jour du mariage" },
-              { value: "on", label: "Activé maintenant" },
-              { value: "off", label: "Désactivé" },
-            ]}
-          />
-          <Field label="Texte affiché avant la publication du placement">
-            <Input
-              value={seatingDate}
-              onChange={(e) => setSeatingDate(e.target.value)}
-              maxLength={100}
-              placeholder="Par exemple : à partir du 20 juin"
-            />
-          </Field>
+        <fieldset>
+          <legend className="mb-5 font-display text-2xl">Visibilité du plan de table</legend>
+          <div className="max-w-md space-y-5">
+            <div>
+              <Choice
+                label="Mise en avant du plan de table"
+                value={mode}
+                onChange={(v) => setMode(v as WeddingDayMode)}
+                options={[
+                  { value: "auto", label: "Automatique, le jour du mariage" },
+                  { value: "on", label: "Activée maintenant" },
+                  { value: "off", label: "Désactivée" },
+                ]}
+              />
+              <p className="mt-2 text-xs text-muted-foreground">
+                Activée : le faire-part affiche un bouton « Trouver ma table » et l’espace invité
+                s’ouvre sur le plan. Le plan lui-même se publie dans l’onglet Placement.
+              </p>
+            </div>
+            <Field label="Texte affiché avant la publication du placement">
+              <Input
+                value={seatingDate}
+                onChange={(e) => setSeatingDate(e.target.value)}
+                maxLength={100}
+                placeholder="Par exemple : à partir du 20 juin"
+              />
+            </Field>
+          </div>
         </fieldset>
         <Button disabled={busy}>
           <Save />
           Enregistrer les réglages
         </Button>
       </form>
+      <MessageLinks data={data} act={act} busy={busy} />
       <AdminSignIn data={data} act={act} busy={busy} />
     </section>
+  );
+}
+
+/**
+ * Whether a message written to an address or a number a group gave for one of
+ * its members opens the group's space without sign-in. Applied at once. Such a
+ * link is the access of the group's first recipient: whoever holds the address
+ * or the number holds it, which is why it can be switched off.
+ */
+function MessageLinks({ data, act, busy }: { data: ManagementData; act: Act; busy: boolean }) {
+  const direct = readSettings(data.settings).contactLinks;
+  return (
+    <div className="mt-12 border-t pt-10">
+      <h3 className="mb-5 font-display text-2xl">Liens des messages</h3>
+      <label className="flex items-start gap-3 text-sm">
+        <Checkbox
+          className="mt-0.5"
+          checked={direct}
+          disabled={busy}
+          onCheckedChange={(v) =>
+            void act({ kind: "settings", values: { contactLinks: v === true } })
+          }
+        />
+        <span>
+          Accès direct aussi depuis les adresses et numéros saisis par les invités
+          <span className="block text-xs text-muted-foreground">
+            Le lien de chaque message ouvre la page concernée, sans connexion. Vers l’adresse de
+            connexion d’un destinataire, c’est toujours le cas. Coché : les messages envoyés aux
+            adresses e-mail et numéros WhatsApp que les invités ont saisis pour leurs proches
+            portent aussi ce lien d’accès au groupe ; une adresse ou un numéro mal saisi donnerait
+            donc cet accès à un inconnu. Décoché : ces messages ouvrent la page de connexion.
+          </span>
+        </span>
+      </label>
+    </div>
   );
 }
 

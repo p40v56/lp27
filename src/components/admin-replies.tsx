@@ -6,6 +6,8 @@ import { Choice } from "./wedding-fields";
 import { MessageManager } from "./admin-messages";
 import { ReplyStats } from "./admin-stats";
 import { groupState, guestText, missingReplies } from "@/lib/wedding-rules";
+import { readSettings } from "@/lib/wedding-settings";
+import { readProgramme } from "@/lib/programme";
 import type { ManagementData } from "@/lib/wedding.functions";
 
 const stateLabels = { complete: "Complet", partial: "Partiel", outstanding: "Sans réponse" };
@@ -45,10 +47,38 @@ export function ReplyDashboard({
       (e) => `${guestName(e.guest_id)} (${eventName(e.event_id)})`,
     );
     if (open.openSlots) missing.push(`${open.openSlots} place(s) supplémentaire(s)`);
-    return { ...g, status: groupState(eligible, responses, slots), responses, missing, note };
+    // People, not replies: someone who owes two answers is one person to write to.
+    const awaited = new Set(open.unanswered.map((e) => e.guest_id)).size + open.openSlots;
+    return {
+      ...g,
+      status: groupState(eligible, responses, slots),
+      responses,
+      missing,
+      awaited,
+      note,
+    };
   });
   const shown = groups.filter((g) => filter === "all" || g.status === filter);
   const toChase = shown.filter((g) => g.status !== "complete");
+  const peopleToChase = toChase.reduce((sum, g) => sum + g.awaited, 0);
+
+  // Every dish offered, with how many people coming chose it; a dish nobody chose still shows.
+  const noDish = new Set(
+    readProgramme(data.settings)
+      .filter((m) => m.rsvp && !m.meal && m.eventId)
+      .map((m) => m.eventId),
+  );
+  const dishes = new Map<string, number>(
+    readSettings(data.settings).mealOptions.map((meal) => [meal, 0]),
+  );
+  let unchosen = 0;
+  for (const r of data.responses) {
+    if (r.attending !== true || noDish.has(r.event_id)) continue;
+    if (!live.some((v) => v.id === r.event_id) || !guests.some((g) => g.id === r.guest_id))
+      continue;
+    if (r.meal) dishes.set(r.meal, (dishes.get(r.meal) ?? 0) + 1);
+    else unchosen++;
+  }
 
   const events = live.map((event) => {
     const invited = data.eligibility.filter(
@@ -107,7 +137,7 @@ export function ReplyDashboard({
           </div>
           <Button variant="outline" disabled={!toChase.length} onClick={() => setChasing(true)}>
             <Send />
-            Relancer {toChase.length} groupe(s)
+            Relancer {peopleToChase} personne(s)
           </Button>
         </div>
       </div>
@@ -147,6 +177,25 @@ export function ReplyDashboard({
           </article>
         ))}
       </div>
+      {(dishes.size > 0 || unchosen > 0) && (
+        <>
+          <h3 className="mb-4 font-display text-2xl">Choix des plats</h3>
+          <div className="mb-10 grid grid-cols-2 gap-x-4 gap-y-6 border-b pb-7 sm:grid-cols-4">
+            {[...dishes.entries()].map(([meal, count]) => (
+              <div key={meal}>
+                <p className="font-display text-4xl">{count}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{meal}</p>
+              </div>
+            ))}
+            {unchosen > 0 && (
+              <div>
+                <p className="font-display text-4xl">{unchosen}</p>
+                <p className="mt-1 text-sm text-muted-foreground">Plat non précisé</p>
+              </div>
+            )}
+          </div>
+        </>
+      )}
       {shown.map((g) => (
         <div key={g.id} className="border-b py-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -212,8 +261,9 @@ export function ReplyDashboard({
         <DialogContent className="max-h-[90svh] max-w-4xl overflow-y-auto">
           <DialogTitle>Relance des réponses</DialogTitle>
           <DialogDescription>
-            Groupes sans réponse ou partiels de la sélection affichée. Vérifiez les destinataires et
-            le message avant d’enregistrer.
+            Personnes dont la réponse manque, dans les groupes affichés. Chacune est écrite
+            directement si elle a donné une adresse ou un numéro ; sinon le premier destinataire de
+            son groupe est prévenu. Vérifiez les destinataires et le message avant d’envoyer.
           </DialogDescription>
           {chasing && (
             <MessageManager
@@ -222,7 +272,7 @@ export function ReplyDashboard({
                 kind: "reminder",
                 groups: toChase.map((g) => g.id),
                 subject: "Votre réponse à notre invitation",
-                body: "Bonjour,\n\nNous n’avons pas encore toutes vos réponses. Votre lien personnel vous permet de les compléter en quelques instants.\n\nMerci !",
+                body: "Bonjour,\n\nNous n’avons pas encore toutes les réponses à notre invitation. Le bouton ci-dessous ouvre directement la page pour répondre, en quelques instants.\n\nMerci !",
               }}
             />
           )}

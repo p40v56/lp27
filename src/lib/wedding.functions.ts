@@ -6,7 +6,7 @@ import { isSpotifyImageUrl, isSpotifyTrackId } from './spotify-search';
 import { isWeddingDay, mealCountLimit, mealNameLimit, readSettings, templateLanguageFor, validDate, validTemplateLanguage, validTemplateName, validTimeZone, zonedTimeToInstant } from './wedding-settings';
 import { isProgrammeFile, momentAddressLimit, momentBodyLimit, momentTitleLimit, programmeImageLimit, programmeLimit, readProgramme, replyLabel, replyNameLimit, sortProgramme, validEventId, validMomentId, validMomentImage, validMomentTime } from './programme';
 import { plainText } from './rich-text';
-import { composeMail, mailLink, siteOrigin } from './mail';
+import { composeMail, linkPages, mailLink, siteOrigin, writeSendKind } from './mail';
 import { cardColors, cardFonts, cardLimits, readInvitationDesign, savedInvitationDesign } from './invitation-design';
 import { allRows, checked, deliverEmail, networkErrorCode, deliverWhatsApp, emailBlock, issuePersonalToken, messagePlan, processSend, recipientAccount, required, senderLine, sendingStatus, whatsappBlock, whatsappConnected, type Client } from './sending';
 import { dressImageLimit, isSiteFile, pageTextLimit, placeLimit, readDressCode, readTravel, shortTextLimit, stayLimit, validDressImage, validPageId, validStanding, validTravelImage, validWebsite } from './site-pages';
@@ -217,7 +217,7 @@ const cardText=z.partialRecord(locales,z.string().max(cardLimits.text));
 const cardCommon={id:z.string().regex(/^[a-z0-9-]{1,40}$/),visible:z.boolean(),space:z.number().int().min(cardLimits.space[0]).max(cardLimits.space[1]),align:z.enum(['start','center','end'])};
 const dateOrEmpty=z.string().refine(v=>v===''||!!validDate(v),'Date invalide.');
 const shortMap=z.partialRecord(locales,z.string().max(shortTextLimit)), richMap=z.partialRecord(locales,z.string().max(pageTextLimit));
-const settingKeys={coupleNames:'couple_names',weddingDate:'wedding_date',weddingVenue:'wedding_venue',weddingTimeZone:'wedding_time_zone',rsvpDeadline:'rsvp_deadline',songCutoff:'song_cutoff',mealOptions:'meal_options',songRequired:'song_required',rsvpOpen:'rsvp_enabled',seatingPublished:'seating_published',seatingDate:'seating_date',weddingDayMode:'wedding_day_mode',defaultLanguage:'default_language',senderEmail:'sender_email',senderName:'sender_name',sendingEnabled:'sending_enabled',accessEmailEnabled:'access_email_enabled',whatsappTemplate:'whatsapp_template',whatsappLanguages:'whatsapp_languages',whatsappEnabled:'whatsapp_enabled',adminTwoStep:'admin_two_step'} as const;
+const settingKeys={coupleNames:'couple_names',weddingDate:'wedding_date',weddingVenue:'wedding_venue',weddingTimeZone:'wedding_time_zone',rsvpDeadline:'rsvp_deadline',songCutoff:'song_cutoff',mealOptions:'meal_options',songRequired:'song_required',rsvpOpen:'rsvp_enabled',seatingPublished:'seating_published',seatingDate:'seating_date',weddingDayMode:'wedding_day_mode',defaultLanguage:'default_language',senderEmail:'sender_email',senderName:'sender_name',sendingEnabled:'sending_enabled',accessEmailEnabled:'access_email_enabled',whatsappTemplate:'whatsapp_template',whatsappLanguages:'whatsapp_languages',whatsappEnabled:'whatsapp_enabled',adminTwoStep:'admin_two_step',contactLinks:'contact_links'} as const;
 const manageSchema = z.discriminatedUnion('kind',[
     z.object({kind:z.literal('group'),id:uuid.optional(),name:z.string().trim().min(1).max(200),locale:locales,slots:z.number().int().min(0).max(10)}),
     z.object({kind:z.literal('guest'),id:uuid.optional(),groupId:uuid,name:z.string().trim().min(1).max(200),events:z.array(uuid)}),
@@ -234,7 +234,7 @@ const manageSchema = z.discriminatedUnion('kind',[
     z.object({kind:z.literal('photo'),id:uuid,state:z.enum(['approved','rejected','awaiting'])}),
     z.object({kind:z.literal('publishEvent'),id:uuid,published:z.boolean()}),
     // Only the keys present are changed; every other setting is left as it is.
-    z.object({kind:z.literal('settings'),values:z.object({coupleNames:z.string().trim().max(120),weddingDate:dateOrEmpty,weddingVenue:z.string().trim().max(300),weddingTimeZone:z.string().max(80).refine(v=>!!validTimeZone(v),'Fuseau horaire invalide.'),rsvpDeadline:dateOrEmpty,songCutoff:z.string().max(40).regex(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2}))?$/),mealOptions:z.array(z.string().trim().min(1).max(mealNameLimit)).max(mealCountLimit),songRequired:z.boolean(),rsvpOpen:z.boolean(),seatingPublished:z.boolean(),seatingDate:z.string().max(100),weddingDayMode:z.enum(['auto','on','off']),defaultLanguage:locales,senderEmail:z.string().trim().toLowerCase().max(200).refine(v=>v===''||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),'Adresse d’expédition invalide.'),senderName:z.string().trim().max(80).regex(/^[^<>"\r\n]*$/,'Le nom d’expéditeur ne peut pas contenir < > ou des guillemets.'),sendingEnabled:z.boolean(),accessEmailEnabled:z.boolean(),whatsappTemplate:z.string().trim().max(512).refine(v=>v===''||!!validTemplateName(v),'Le nom du modèle ne contient que des minuscules, des chiffres et des tirets bas.'),whatsappLanguages:z.record(locales,z.string().trim().max(10).refine(v=>v===''||!!validTemplateLanguage(v),'Code de langue invalide (exemples : fr, en_US, ar).')),whatsappEnabled:z.boolean(),adminTwoStep:z.boolean()}).partial()}),
+    z.object({kind:z.literal('settings'),values:z.object({coupleNames:z.string().trim().max(120),weddingDate:dateOrEmpty,weddingVenue:z.string().trim().max(300),weddingTimeZone:z.string().max(80).refine(v=>!!validTimeZone(v),'Fuseau horaire invalide.'),rsvpDeadline:dateOrEmpty,songCutoff:z.string().max(40).regex(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2}))?$/),mealOptions:z.array(z.string().trim().min(1).max(mealNameLimit)).max(mealCountLimit),songRequired:z.boolean(),rsvpOpen:z.boolean(),seatingPublished:z.boolean(),seatingDate:z.string().max(100),weddingDayMode:z.enum(['auto','on','off']),defaultLanguage:locales,senderEmail:z.string().trim().toLowerCase().max(200).refine(v=>v===''||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),'Adresse d’expédition invalide.'),senderName:z.string().trim().max(80).regex(/^[^<>"\r\n]*$/,'Le nom d’expéditeur ne peut pas contenir < > ou des guillemets.'),sendingEnabled:z.boolean(),accessEmailEnabled:z.boolean(),whatsappTemplate:z.string().trim().max(512).refine(v=>v===''||!!validTemplateName(v),'Le nom du modèle ne contient que des minuscules, des chiffres et des tirets bas.'),whatsappLanguages:z.record(locales,z.string().trim().max(10).refine(v=>v===''||!!validTemplateLanguage(v),'Code de langue invalide (exemples : fr, en_US, ar).')),whatsappEnabled:z.boolean(),adminTwoStep:z.boolean(),contactLinks:z.boolean()}).partial()}),
     z.object({kind:z.literal('event'),id:uuid.optional(),name:textMap,venue:textMap,startsLocal:z.string().max(16),timeZone:z.string().min(1).max(80),published:z.boolean()}),
     z.object({kind:z.literal('deleteGuest'),id:uuid}),
     // "Travel and stay": the places of the day and where to sleep. Saved whole, every field optional.
@@ -418,7 +418,7 @@ export const manageWedding = createServerFn({method:'POST'}).middleware([require
     return {saved:true,id:createdId};
   });
 
-const messageInput=z.object({groups:z.array(uuid).min(1),subject:z.string().trim().min(1).max(200),body:z.string().trim().min(1).max(10000),channels:z.array(z.enum(['email','whatsapp'])).min(1),kind:z.enum(['announcement','reminder','invitation','seating'])});
+const messageInput=z.object({groups:z.array(uuid).min(1),subject:z.string().trim().min(1).max(200),body:z.string().trim().min(1).max(10000),channels:z.array(z.enum(['email','whatsapp'])).min(1),kind:z.enum(['announcement','reminder','invitation','seating']),page:z.enum(linkPages).optional()});
 const originInput=z.string().max(200).refine(v=>!!siteOrigin(v),'Adresse du site invalide.');
 const readValues=async(c: Client)=>required(checked(await c.from('wedding_settings').select('values').single())).values;
 const valuesObject=(current: unknown)=>current&&typeof current==='object'&&!Array.isArray(current)?current as Record<string,unknown>:{};
@@ -436,7 +436,7 @@ export const prepareMessage = createServerFn({method:'POST'}).middleware([requir
    const settings=await readValues(c);
    const destinations=await messagePlan(c,data,!whatsappBlock(settings));
    if(data.record) {
-     const send=required(checked(await c.from('wedding_sends').insert({subject:data.subject,body:data.body,kind:data.kind,group_ids:data.groups,channels:data.channels,dry_run:true}).select().single()));
+     const send=required(checked(await c.from('wedding_sends').insert({subject:data.subject,body:data.body,kind:writeSendKind(data.kind,data.page),group_ids:data.groups,channels:data.channels,dry_run:true}).select().single()));
      if(destinations.length) checked(await c.from('wedding_deliveries').insert(destinations.map(d=>({channel:d.channel,destination:d.destination,reason:d.status==='queued'?['Simulation : aucun envoi réel',d.reason].filter(Boolean).join(' · '):d.reason,status:d.status==='queued'?'dry_run' as const:'skipped' as const,send_id:send.id}))));
    }
    return {destinations,subject:data.subject,body:data.body,dryRun:true,sendingBlock:planBlock(destinations,settings),jobReady:sendingStatus().job};
@@ -453,7 +453,7 @@ export const startSend = createServerFn({method:'POST'}).middleware([requireSupa
    if(!destinations.some(d=>d.status==='queued')) throw new Error('Aucun destinataire à qui envoyer ce message automatiquement.');
    const block=planBlock(destinations,settings);
    if(block) throw new Error(block);
-   const send=required(checked(await c.from('wedding_sends').insert({subject:data.subject,body:data.body,kind:data.kind,group_ids:data.groups,channels:data.channels,dry_run:false}).select().single()));
+   const send=required(checked(await c.from('wedding_sends').insert({subject:data.subject,body:data.body,kind:writeSendKind(data.kind,data.page),group_ids:data.groups,channels:data.channels,dry_run:false}).select().single()));
    checked(await c.from('wedding_deliveries').insert(destinations.map(d=>({channel:d.channel,destination:d.destination,reason:d.reason,status:d.status,send_id:send.id}))));
    return {sendId:send.id,queued:destinations.filter(d=>d.status==='queued').length};
  });
@@ -471,7 +471,7 @@ export const scheduleSend = createServerFn({method:'POST'}).middleware([requireS
    // A message is only kept for later through channels that can send today.
    const blocks={email:emailBlock(settings),whatsapp:whatsappBlock(settings)};
    if(data.channels.every(channel=>blocks[channel])) throw new Error(blocks[data.channels[0]??'email']);
-   const send=required(checked(await c.from('wedding_sends').insert({subject:data.subject,body:data.body,kind:data.kind,group_ids:data.groups,channels:data.channels,dry_run:false,scheduled_at:new Date(at).toISOString()}).select().single()));
+   const send=required(checked(await c.from('wedding_sends').insert({subject:data.subject,body:data.body,kind:writeSendKind(data.kind,data.page),group_ids:data.groups,channels:data.channels,dry_run:false,scheduled_at:new Date(at).toISOString()}).select().single()));
    // The job has no browser to tell it where the site lives: the address is kept for it.
    checked(await c.from('wedding_settings').update({values:{...valuesObject(settings),site_origin:siteOrigin(data.origin)}}).eq('id',true));
    return {sendId:send.id,at:send.scheduled_at,jobReady:sendingStatus().job};
@@ -520,7 +520,7 @@ export const sendTestEmail = createServerFn({method:'POST'}).middleware([require
    const account=await c.auth.getUser();
    const to=account.data.user?.email;
    if(!to) throw new Error('Votre adresse e-mail est introuvable.');
-   const mail=composeMail({kind:'announcement',subject:'E-mail de test du site du mariage',body:'Ceci est un e-mail de test.\n\nS’il vous parvient, l’adresse d’expédition fonctionne : vous pouvez activer les envois aux invités.',locale:'fr',link:mailLink('announcement',siteOrigin(data.origin)),coupleNames:config.coupleNames});
+   const mail=composeMail({kind:'announcement',subject:'E-mail de test du site du mariage',body:'Ceci est un e-mail de test.\n\nS’il vous parvient, l’adresse d’expédition fonctionne : vous pouvez activer les envois aux invités.',locale:'fr',link:mailLink('card',siteOrigin(data.origin)),coupleNames:config.coupleNames});
    const outcome=await deliverEmail({from:senderLine(config),to,...mail});
    if(!outcome.ok) throw new Error(outcome.error);
    checked(await c.from('wedding_settings').update({values:{...valuesObject(current),sender_verified:true,proven_sender_email:config.senderEmail,site_origin:siteOrigin(data.origin)}}).eq('id',true));
@@ -542,7 +542,7 @@ export const sendTestWhatsApp = createServerFn({method:'POST'}).middleware([requ
    const language=templateLanguageFor(config,config.defaultLanguage);
    if(!language) throw new Error('Indiquez au moins un code de langue du modèle.');
    const to=normalizeContact('whatsapp',data.number);
-   const outcome=await deliverWhatsApp({to,template:config.whatsappTemplate,language,text:'Ceci est un message de test du site du mariage.',link:mailLink('announcement',siteOrigin(data.origin))});
+   const outcome=await deliverWhatsApp({to,template:config.whatsappTemplate,language,text:'Ceci est un message de test du site du mariage.',link:mailLink('card',siteOrigin(data.origin))});
    if(!outcome.ok) throw new Error(outcome.error);
    checked(await c.from('wedding_settings').update({values:{...valuesObject(current),whatsapp_verified:true,site_origin:siteOrigin(data.origin)}}).eq('id',true));
    return {to};

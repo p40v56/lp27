@@ -2,17 +2,64 @@
 // frame, with one button. The words around them (the button, the note under
 // it) follow the language of the person written to.
 import type { WeddingLocale } from "./wedding-copy";
+import { guestCopy } from "./guest-copy";
+import { listNames } from "./invitation-design";
 
 export type MailKind = "announcement" | "reminder" | "invitation" | "seating";
+
+/** The pages of the guest space a message can open: the card, or one entry of its menu. */
+export const linkPages = [
+  "card",
+  "itinerary",
+  "replies",
+  "dresscode",
+  "travel",
+  "playlist",
+  "seating",
+  "photos",
+] as const;
+export type LinkPage = (typeof linkPages)[number];
+export const isLinkPage = (value: unknown): value is LinkPage =>
+  typeof value === "string" && (linkPages as readonly string[]).includes(value);
+
+/**
+ * A send's kind as it is kept: the kind alone, or followed by the page chosen
+ * for an announcement ("announcement@travel"). A reminder always opens the
+ * reply, the seating message the tables, an invitation the card.
+ */
+export function readSendKind(stored: string): { kind: MailKind; page: LinkPage } {
+  const [name, chosen] = stored.split("@");
+  const kind: MailKind =
+    name === "reminder" || name === "invitation" || name === "seating" ? name : "announcement";
+  const page: LinkPage =
+    kind === "reminder"
+      ? "replies"
+      : kind === "seating"
+        ? "seating"
+        : kind === "invitation"
+          ? "card"
+          : isLinkPage(chosen)
+            ? chosen
+            : "card";
+  return { kind, page };
+}
+export const writeSendKind = (kind: MailKind, page?: LinkPage) =>
+  kind === "announcement" && page && page !== "card" ? `${kind}@${page}` : kind;
 
 type MailCopy = {
   /** The button of an invitation, which carries the personal link. */
   openInvitation: string;
   /** The button of every other message, which opens the site's sign-in. */
   openSpace: string;
-  openTable: string;
-  /** Before the list of replies still awaited, in a reminder. */
-  missing: string;
+  /** A reminder, by case. {names} is the list of people, {places} the additional places. */
+  awaitSelf: string;
+  awaitSelfAndNames: string;
+  awaitReceivedButNames: string;
+  awaitNames: string;
+  /** Added after the names of people who gave no way to write to them. */
+  awaitNoContact: string;
+  awaitOnePlace: string;
+  awaitPlaces: string;
   personalLink: string;
   signIn: string;
   footer: string;
@@ -22,8 +69,14 @@ const copy: Record<WeddingLocale, MailCopy> = {
   fr: {
     openInvitation: "Ouvrir mon invitation",
     openSpace: "Ouvrir l’espace invités",
-    openTable: "Trouver ma table",
-    missing: "Il nous manque encore la réponse de :",
+    awaitSelf: "Il nous manque encore votre réponse.",
+    awaitSelfAndNames: "Il nous manque encore votre réponse, ainsi que celle de {names}.",
+    awaitReceivedButNames:
+      "Nous avons bien reçu votre réponse, merci ! Il nous manque encore celle de {names}.",
+    awaitNames: "Il nous manque encore la réponse de {names}.",
+    awaitNoContact: "Nous n’avons pas de coordonnées pour leur écrire directement.",
+    awaitOnePlace: "Il reste aussi une place supplémentaire à confirmer.",
+    awaitPlaces: "Il reste aussi {places} places supplémentaires à confirmer.",
     personalLink: "Ce lien est personnel : merci de ne pas le transférer.",
     signIn: "Connectez-vous avec l’adresse e-mail à laquelle ce message vous est envoyé.",
     footer: "Vous recevez ce message parce que vous êtes invité à notre mariage.",
@@ -31,8 +84,14 @@ const copy: Record<WeddingLocale, MailCopy> = {
   en: {
     openInvitation: "Open my invitation",
     openSpace: "Open the guest space",
-    openTable: "Find my table",
-    missing: "We are still waiting for the reply of:",
+    awaitSelf: "We are still missing your reply.",
+    awaitSelfAndNames: "We are still missing your reply, and that of {names}.",
+    awaitReceivedButNames:
+      "We have received your reply, thank you! We are still missing that of {names}.",
+    awaitNames: "We are still missing the reply of {names}.",
+    awaitNoContact: "We have no contact details to write to them directly.",
+    awaitOnePlace: "There is also one additional place to confirm.",
+    awaitPlaces: "There are also {places} additional places to confirm.",
     personalLink: "This link is personal: please do not forward it.",
     signIn: "Sign in with the e-mail address this message was sent to.",
     footer: "You are receiving this message because you are invited to our wedding.",
@@ -40,8 +99,13 @@ const copy: Record<WeddingLocale, MailCopy> = {
   ar: {
     openInvitation: "افتحوا دعوتي",
     openSpace: "افتحوا مساحة المعازيم",
-    openTable: "لاقوا طاولتي",
-    missing: "بعدنا ناطرين جواب:",
+    awaitSelf: "بعدنا ناطرين جوابكن.",
+    awaitSelfAndNames: "بعدنا ناطرين جوابكن، وكمان جواب {names}.",
+    awaitReceivedButNames: "وصلنا جوابكن، شكراً! بعدنا ناطرين جواب {names}.",
+    awaitNames: "بعدنا ناطرين جواب {names}.",
+    awaitNoContact: "ما عنّا طريقة نكتبلن مباشرة.",
+    awaitOnePlace: "وبعد في مطرح إضافي واحد بدّو تأكيد.",
+    awaitPlaces: "وبعد في {places} مطارح إضافية بدّا تأكيد.",
     personalLink: "هالرابط شخصي: ما تبعتوه لحدا.",
     signIn: "فوتوا بالإيميل يلّي وصلتكن عليه هالرسالة.",
     footer: "وصلتكن هالرسالة لأنكن معزومين عَ عرسنا.",
@@ -49,8 +113,13 @@ const copy: Record<WeddingLocale, MailCopy> = {
   "ar-Latn": {
     openInvitation: "Fta7o da3wti",
     openSpace: "Fta7o masa7et el ma3azim",
-    openTable: "Le2o tawelti",
-    missing: "Ba3dna natrin jweb:",
+    awaitSelf: "Ba3dna natrin jwebkon.",
+    awaitSelfAndNames: "Ba3dna natrin jwebkon, w kamen jweb {names}.",
+    awaitReceivedButNames: "Wosolna jwebkon, shukran! Ba3dna natrin jweb {names}.",
+    awaitNames: "Ba3dna natrin jweb {names}.",
+    awaitNoContact: "Ma 3anna tari2a nektoblon mbeshara.",
+    awaitOnePlace: "W ba3d fi matra7 idafe wa7ad baddo ta2kid.",
+    awaitPlaces: "W ba3d fi {places} matare7 idafiyye badda ta2kid.",
     personalLink: "Hal link shakhsi: ma teb3ato la 7ada.",
     signIn: "Fouto bel email yalli woslitkon 3le hal risele.",
     footer: "Woslitkon hal risele la2ankon ma3zoumin 3a 3ersna.",
@@ -65,10 +134,116 @@ export function escapeHtml(value: string) {
     .replace(/"/g, "&quot;");
 }
 
-/** Where a message sends its reader: an invitation to its personal link, the rest to the site. */
-export function mailLink(kind: MailKind, origin: string, token?: string) {
-  if (kind === "invitation" && token) return `${origin}/lien/${token}`;
-  return kind === "seating" ? `${origin}/reponse#seating` : `${origin}/`;
+/**
+ * Where a message sends its reader. With a personal link, straight to the page
+ * meant, already signed in; without one, to the same page behind the sign-in.
+ */
+export function mailLink(page: LinkPage, origin: string, token?: string) {
+  if (token) return `${origin}/lien/${token}${page === "card" ? "" : `#${page}`}`;
+  return page === "card" ? `${origin}/` : `${origin}/reponse#${page}`;
+}
+
+/** Where a personal link lands once its reader is signed in, from what follows "#" in it. */
+export function linkTarget(hash: string) {
+  const page = hash.replace(/^#/, "");
+  return isLinkPage(page) && page !== "card" ? `/reponse#${page}` : "/invitation";
+}
+
+/** What the button of a message says: the name of the page it opens, as the guest space writes it. */
+export function linkLabel(page: LinkPage, locale: WeddingLocale) {
+  const words = guestCopy[locale];
+  const names: Record<LinkPage, string> = {
+    card: copy[locale].openInvitation,
+    itinerary: words.itinerary,
+    replies: words.replies,
+    dresscode: words.dressCode,
+    travel: words.travel,
+    playlist: words.playlist,
+    seating: words.table,
+    photos: words.photos,
+  };
+  return names[page];
+}
+
+/**
+ * What a reminder still waits for, from the person it is written to.
+ * self: that person's own reply. answered: that person has replied (said when
+ * others are named). names: other people of the group. noContact: those people
+ * gave no way to write to them. places: additional places still to confirm.
+ */
+export type Awaiting = {
+  self: boolean;
+  answered: boolean;
+  names: string[];
+  noContact: boolean;
+  places: number;
+};
+
+export const awaitingPrefix = "Manque : ";
+const ownReply = "sa réponse";
+const repliedMark = " [a répondu]";
+const noContactMark = " [sans coordonnées]";
+const placesText = (places: number) => `${places} place(s) supplémentaire(s)`;
+
+/** A reminder's case as one line the administrators can read, kept with each message. */
+export function writeAwaiting(awaiting: Awaiting) {
+  return (
+    awaitingPrefix +
+    [
+      awaiting.self ? ownReply : "",
+      ...awaiting.names,
+      awaiting.places ? placesText(awaiting.places) : "",
+    ]
+      .filter(Boolean)
+      .join(", ") +
+    (awaiting.answered ? repliedMark : "") +
+    (awaiting.noContact ? noContactMark : "")
+  );
+}
+
+/** Reads that line back; null when a message carries none. */
+export function readAwaiting(reason: string | null | undefined): Awaiting | null {
+  const at = (reason ?? "").indexOf(awaitingPrefix);
+  if (at < 0) return null;
+  let rest = (reason ?? "").slice(at + awaitingPrefix.length);
+  const flag = (mark: string) => {
+    const found = rest.includes(mark);
+    rest = rest.replace(mark, "");
+    return found;
+  };
+  const answered = flag(repliedMark);
+  const noContact = flag(noContactMark);
+  const awaiting: Awaiting = { self: false, answered, names: [], noContact, places: 0 };
+  for (const part of rest.split(", ").map((value) => value.trim())) {
+    const places = /^(\d+) place\(s\) supplémentaire\(s\)$/.exec(part);
+    if (!part) continue;
+    if (part === ownReply) awaiting.self = true;
+    else if (places) awaiting.places = Number(places[1]);
+    else awaiting.names.push(part);
+  }
+  return awaiting;
+}
+
+/** The sentences that say, in the reader's language, which replies are still awaited. */
+export function awaitingLine(locale: WeddingLocale, awaiting: Awaiting) {
+  const words = copy[locale];
+  const names = listNames(awaiting.names, locale);
+  const lines: string[] = [];
+  if (names)
+    lines.push(
+      (awaiting.self
+        ? words.awaitSelfAndNames
+        : awaiting.answered
+          ? words.awaitReceivedButNames
+          : words.awaitNames
+      ).replace("{names}", names),
+    );
+  else if (awaiting.self) lines.push(words.awaitSelf);
+  if (names && awaiting.noContact) lines.push(words.awaitNoContact);
+  if (awaiting.places === 1) lines.push(words.awaitOnePlace);
+  else if (awaiting.places > 1)
+    lines.push(words.awaitPlaces.replace("{places}", String(awaiting.places)));
+  return lines.join(" ");
 }
 
 /** The site's own address, and nothing else, from what the browser reports. */
@@ -88,19 +263,24 @@ export function composeMail(input: {
   body: string;
   locale: WeddingLocale;
   link: string;
-  /** For a reminder: the names still awaited, as one line. */
+  /** The page the button opens: its name is what the button says. */
+  page?: LinkPage;
+  /** True when the link signs its reader in: the note under it asks not to forward it. */
+  personal?: boolean;
+  /** For a reminder: the sentence that says which replies are still awaited. */
   missing?: string;
   /** Shown above the text when the settings hold the couple's names. */
   coupleNames?: string;
 }) {
   const words = copy[input.locale];
+  const page = input.page ?? readSendKind(input.kind).page;
+  const personal = input.personal ?? input.kind === "invitation";
+  // A link that signs in opens the page meant, and says so; any other opens the sign-in.
   const button =
-    input.kind === "invitation"
-      ? words.openInvitation
-      : input.kind === "seating"
-        ? words.openTable
-        : words.openSpace;
-  const note = input.kind === "invitation" ? words.personalLink : words.signIn;
+    page === "card" && input.kind !== "invitation"
+      ? words.openSpace
+      : linkLabel(page, input.locale);
+  const note = personal ? words.personalLink : words.signIn;
   const rtl = input.locale === "ar";
   const paragraphs = input.body
     .trim()
@@ -111,7 +291,7 @@ export function composeMail(input: {
     )
     .join("");
   const missing = input.missing
-    ? `<p style="margin:0 0 16px;line-height:1.6;color:#55504a">${escapeHtml(words.missing)} <strong>${escapeHtml(input.missing)}</strong></p>`
+    ? `<p style="margin:0 0 16px;line-height:1.6;color:#55504a">${escapeHtml(input.missing)}</p>`
     : "";
   const heading = input.coupleNames
     ? `<p style="margin:0 0 24px;font-family:Georgia,serif;font-size:22px;color:#3d4a3c">${escapeHtml(input.coupleNames)}</p>`
@@ -120,7 +300,7 @@ export function composeMail(input: {
   const text = [
     input.coupleNames,
     input.body.trim(),
-    input.missing ? `${words.missing} ${input.missing}` : "",
+    input.missing ?? "",
     `${button} : ${input.link}`,
     note,
     words.footer,
@@ -128,11 +308,6 @@ export function composeMail(input: {
     .filter(Boolean)
     .join("\n\n");
   return { subject: input.subject.trim(), html, text };
-}
-
-/** The sentence that names who is still awaited, in the reader's language. */
-export function missingLine(locale: WeddingLocale, missing: string) {
-  return `${copy[locale].missing} ${missing}`;
 }
 
 /**
