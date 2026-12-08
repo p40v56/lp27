@@ -32,12 +32,25 @@ describe("Surfaces of the site", () => {
   });
 
   it("paints nothing of another shade behind the reply's rows, choices and moments", () => {
-    for (const rule of [".guest-person", ".guest-scope", ".guest-scope-choice", ".guest-moment"]) {
+    for (const rule of [
+      ".reply-card",
+      ".reply-card-body",
+      ".reply-row",
+      ".reply-row-body",
+      ".reply-seg",
+      ".reply-moments",
+      ".reply-contact",
+      ".reply-badge",
+    ]) {
       const body = new RegExp(`\\n${rule.replace(".", "\\.")} \\{([^}]*)\\}`).exec(css)?.[1];
       expect(body, rule).toBeTruthy();
       expect(body, rule).not.toMatch(/background/);
     }
-    expect(css).not.toMatch(/\.guest-person:nth-child/);
+    expect(css).not.toMatch(/\.reply-card:nth-child/);
+    // The one ground filled on purpose: the choice taken.
+    expect(css).toMatch(
+      /\.reply-seg button\[aria-pressed="true"\] \{ background: var\(--primary\);/,
+    );
   });
 
   it("sizes the garden behind private pages on the whole window, scrollbar included", () => {

@@ -1,7 +1,7 @@
 import { useImperativeHandle, useRef, useState, type FormEvent, type Ref } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQueryClient } from "@tanstack/react-query";
-import { Plus, Check, Pencil, UserRound, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Pencil, Plus, UserRound, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -63,6 +63,8 @@ export function GroupRsvp({ data, locale }: { data: InvitationData; locale: Wedd
   // The group's optional note to the couple, saved with the same button as the replies.
   const [note, setNote] = useState(data.groupMessage);
   const [savedNote, setSavedNote] = useState(data.groupMessage);
+  // The note is behind one line until it is wanted; a note already written shows at once.
+  const [noteOpen, setNoteOpen] = useState(!!data.groupMessage);
   const people = useRef(new Map<string, PersonHandle>());
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
@@ -73,6 +75,8 @@ export function GroupRsvp({ data, locale }: { data: InvitationData; locale: Wedd
   const [editing, setEditing] = useState(false);
   const open = data.settings.rsvpOpen;
   const slots = availableCompanionSlots(data.slots, data.group.plus_one_slots);
+  const hasAnswered = (guestId: string) =>
+    data.responses.some((r) => r.guest_id === guestId && typeof r.attending === "boolean");
   const active = data.guests
     .filter(
       (g) =>
@@ -81,6 +85,8 @@ export function GroupRsvp({ data, locale }: { data: InvitationData; locale: Wedd
     .sort(
       (a, b) =>
         Number(b.name === data.recipient?.name) - Number(a.name === data.recipient?.name) ||
+        // Those who have answered come before those still to answer, whose cards are closed.
+        Number(hasAnswered(b.id)) - Number(hasAnswered(a.id)) ||
         Number(a.is_plus_one) - Number(b.is_plus_one) ||
         a.name.localeCompare(b.name),
     );
@@ -173,7 +179,7 @@ export function GroupRsvp({ data, locale }: { data: InvitationData; locale: Wedd
     <section id="replies" className="wedding-section scroll-mt-24">
       <p className="section-kicker">RSVP · {data.group.display_name}</p>
       <h2 className="font-display text-4xl sm:text-5xl">{c.party}</h2>
-      <p className="mt-4 max-w-3xl text-sm leading-6 text-muted-foreground">{copy.notice}</p>
+      <p className="reply-intro">{copy.partyIntro}</p>
       {!open && (
         <p role="status" className="mt-4 border-l-2 border-stationery-gold pl-4 text-sm">
           {copy.closed}
@@ -181,21 +187,14 @@ export function GroupRsvp({ data, locale }: { data: InvitationData; locale: Wedd
       )}
       {showForm ? (
         <form onSubmit={saveAll} noValidate>
-          <div className="guest-roster-heading" aria-hidden="true">
-            <span>
-              {c.firstName} / {c.lastName}
-            </span>
-            <span>{copy.email}</span>
-            <span>{copy.whatsapp}</span>
-            <span>{copy.meal}</span>
-          </div>
-          <div className="guest-roster">
-            {active.map((g) => (
+          <div className="reply-cards">
+            {active.map((g, index) => (
               <PersonReply
                 key={g.id}
                 guest={g}
                 data={data}
                 locale={locale}
+                first={index === 0}
                 ref={(handle) => {
                   if (handle) people.current.set(g.id, handle);
                   else people.current.delete(g.id);
@@ -203,20 +202,34 @@ export function GroupRsvp({ data, locale }: { data: InvitationData; locale: Wedd
               />
             ))}
           </div>
-          <label className="guest-note">
-            <span className="font-display text-xl">{copy.groupMessage}</span>
-            <Textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder={copy.groupMessageHint}
-              maxLength={1000}
-              rows={3}
-              disabled={!open}
-            />
-          </label>
+          <div className="reply-note">
+            <button
+              type="button"
+              className="reply-fold"
+              aria-expanded={noteOpen}
+              aria-controls="reply-note-text"
+              onClick={() => setNoteOpen((value) => !value)}
+            >
+              <ChevronRight aria-hidden="true" />
+              <span>{copy.leaveNote}</span>
+              <em>{copy.optional}</em>
+            </button>
+            {noteOpen && (
+              <Textarea
+                id="reply-note-text"
+                aria-label={copy.groupMessage}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder={copy.groupMessageHint}
+                maxLength={1000}
+                rows={3}
+                disabled={!open}
+              />
+            )}
+          </div>
           <div className="guest-save">
-            <Button disabled={busy || !open} className="h-12 px-8">
-              {busy ? copy.pending : copy.save}
+            <Button disabled={busy || !open} className="reply-save">
+              {busy ? copy.pending : active.length > 1 ? copy.saveAll : copy.save}
             </Button>
             {message && (
               <p role="status" className="text-sm">
@@ -354,15 +367,24 @@ export function GroupRsvp({ data, locale }: { data: InvitationData; locale: Wedd
   );
 }
 
+/**
+ * One person's card. Answered, or the first of the group, it is open: presence,
+ * then for someone coming the moments, the meal and the song, each on its own
+ * row, and the contact details behind a fold. Not answered yet, it is one line
+ * with a button that opens it.
+ */
 function PersonReply({
   guest,
   data,
   locale,
+  first,
   ref,
 }: {
   guest: Guest;
   data: InvitationData;
   locale: WeddingLocale;
+  /** The first card of the group starts open even before any answer. */
+  first: boolean;
   ref: Ref<PersonHandle>;
 }) {
   const c = invitationDesignCopy[locale];
@@ -440,6 +462,12 @@ function PersonReply({
   const needs = withMeal.map((e) => dietary[e.id] ?? "").find(Boolean) ?? "";
   const open = data.settings.rsvpOpen;
   const mealOptions = data.settings.mealOptions;
+  // What is folded away until it is needed: the card itself, the name, the contact details.
+  const [opened, setOpened] = useState(first);
+  const shown = events.length > 0 && (opened || coming !== null);
+  const [naming, setNaming] = useState(() => !firstName.trim() || !lastName.trim());
+  // A reply needs an address or a number: with neither, the fold starts open.
+  const [contactOpen, setContactOpen] = useState(() => !email.trim() && !whatsapp.trim());
   const conflictEvent = conflict ? events.find((e) => e.id === conflict.eventId) : undefined;
 
   // A number typed without its country code takes the calling code chosen beside it.
@@ -474,6 +502,9 @@ function PersonReply({
     });
     if (!input.success) {
       setMessage(whatsapp && !consent ? copy.consentRequired : c.contactRequired);
+      // What is missing is shown, not left behind a fold.
+      setContactOpen(true);
+      if (!firstName.trim() || !lastName.trim()) setNaming(true);
       return "invalid";
     }
     try {
@@ -523,195 +554,268 @@ function PersonReply({
   }
 
   return (
-    <div className="guest-person">
-      <div className="guest-attendance">
-        <h3 className="flex items-center gap-3 font-display text-2xl">
-          <UserRound className="size-5 text-stationery-gold" />
+    <div className="reply-card" data-open={shown}>
+      <div className="reply-card-head">
+        <h3 className="reply-card-name">
+          <UserRound aria-hidden="true" />
           {guest.name}
         </h3>
-        {events.length ? (
-          <div className="flex flex-wrap gap-2">
-            <Button
+        {shown && (
+          <button
+            type="button"
+            className="reply-link"
+            aria-expanded={naming}
+            aria-label={`${copy.editName} — ${guest.name}`}
+            onClick={() => setNaming((value) => !value)}
+          >
+            {copy.editName}
+          </button>
+        )}
+        {!events.length && <p className="text-sm text-muted-foreground">{copy.soon}</p>}
+        {events.length > 0 && !shown && (
+          <>
+            <span className="reply-badge">{copy.toAnswer}</span>
+            {open && (
+              <Button
+                type="button"
+                className="reply-card-answer"
+                aria-label={`${copy.answer} — ${guest.name}`}
+                onClick={() => setOpened(true)}
+              >
+                {copy.answer}
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+      {shown && (
+        <div className="reply-card-body">
+          {naming && (
+            <div className="reply-name">
+              <Input
+                aria-label={`${c.firstName} — ${guest.name}`}
+                placeholder={c.firstName}
+                value={firstName}
+                onChange={(e) => setFirst(e.target.value)}
+                maxLength={100}
+              />
+              <Input
+                aria-label={`${c.lastName} — ${guest.name}`}
+                placeholder={c.lastName}
+                value={lastName}
+                onChange={(e) => setLast(e.target.value)}
+                maxLength={100}
+              />
+            </div>
+          )}
+          <div className="reply-seg" role="group" aria-label={guest.name}>
+            <button
               type="button"
               disabled={!open}
-              variant={coming === true ? "default" : "outline"}
               aria-label={`${copy.attending} — ${guest.name}`}
               aria-pressed={coming === true}
               onClick={() => setComing(true)}
             >
-              <Check />
+              {coming === true && <Check aria-hidden="true" />}
               {copy.attending}
-            </Button>
-            <Button
+            </button>
+            <button
               type="button"
               disabled={!open}
-              variant={coming === false ? "default" : "outline"}
               aria-label={`${copy.absent} — ${guest.name}`}
               aria-pressed={coming === false}
               onClick={() => setComing(false)}
             >
-              <X />
+              {coming === false && <X aria-hidden="true" />}
               {copy.absent}
-            </Button>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">{copy.soon}</p>
-        )}
-      </div>
-      {coming && events.length > 1 && (
-        <div className="guest-scope" role="group" aria-label={`${copy.itinerary} — ${guest.name}`}>
-          <div className="guest-scope-choice">
-            <button
-              type="button"
-              disabled={!open}
-              aria-pressed={!partial}
-              aria-label={`${copy.allProgramme} — ${guest.name}`}
-              onClick={() => setPartial(false)}
-            >
-              {copy.allProgramme}
-            </button>
-            <button
-              type="button"
-              disabled={!open}
-              aria-pressed={partial}
-              aria-label={`${copy.partProgramme} — ${guest.name}`}
-              onClick={choosePart}
-            >
-              {copy.partProgramme}
             </button>
           </div>
-          {/* Always on the same line as the choice above, so nothing moves when it changes. */}
-          {events.map((e) => (
-            <label key={e.id} className="guest-moment" data-checked={ticked(e.id)}>
-              <Checkbox
-                disabled={!open}
-                checked={ticked(e.id)}
-                aria-label={`${guestText(e.name, locale)} — ${guest.name}`}
-                onCheckedChange={(v) => tick(e.id, v === true)}
-              />
-              {guestText(e.name, locale)}
-            </label>
-          ))}
+          {coming && events.length > 1 && (
+            <div
+              className="reply-row"
+              role="group"
+              aria-label={`${copy.itinerary} — ${guest.name}`}
+            >
+              <p className="reply-row-label">{copy.whichMoments}</p>
+              <div className="reply-row-body">
+                <div className="reply-seg">
+                  <button
+                    type="button"
+                    disabled={!open}
+                    aria-pressed={!partial}
+                    aria-label={`${copy.allProgramme} — ${guest.name}`}
+                    onClick={() => setPartial(false)}
+                  >
+                    {copy.allProgramme}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!open}
+                    aria-pressed={partial}
+                    aria-label={`${copy.partProgramme} — ${guest.name}`}
+                    onClick={choosePart}
+                  >
+                    {copy.partProgramme}
+                  </button>
+                </div>
+                {/* One line in both cases, so nothing below moves when the choice changes:
+                    the whole programme names its moments, a part of it lets them be ticked. */}
+                <div className="reply-moments">
+                  {partial ? (
+                    events.map((e) => (
+                      <label key={e.id}>
+                        <Checkbox
+                          disabled={!open}
+                          checked={ticked(e.id)}
+                          aria-label={`${guestText(e.name, locale)} — ${guest.name}`}
+                          onCheckedChange={(v) => tick(e.id, v === true)}
+                        />
+                        {guestText(e.name, locale)}
+                      </label>
+                    ))
+                  ) : (
+                    <p>
+                      {events.map((e, index) => (
+                        <span key={e.id}>
+                          {index > 0 && <span aria-hidden="true"> · </span>}
+                          {guestText(e.name, locale)}
+                        </span>
+                      ))}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+          {coming && withMeal.length > 0 && (
+            <div className="reply-row">
+              <p className="reply-row-label">{copy.yourMeal}</p>
+              <div className="reply-row-body">
+                {withMeal.map((e) => {
+                  // The dish opens once the person comes to that meal.
+                  const coming = answers[e.id] === true;
+                  const label =
+                    withMeal.length > 1 ? `${copy.meal} — ${guestText(e.name, locale)}` : copy.meal;
+                  return (
+                    <div key={e.id} className="reply-field">
+                      <span aria-hidden="true">{label}</span>
+                      {mealOptions.length ? (
+                        <Choice
+                          label={`${label} — ${guest.name}`}
+                          placeholder={copy.pickDish}
+                          disabled={!coming || !open}
+                          value={coming ? (meals[e.id] ?? "") : ""}
+                          onChange={(v) => setMeals((a) => ({ ...a, [e.id]: v }))}
+                          options={[...new Set([...mealOptions, meals[e.id] ?? ""])]
+                            .filter(Boolean)
+                            .map((meal) => ({ value: meal, label: meal }))}
+                        />
+                      ) : (
+                        <Input
+                          aria-label={`${label} — ${guest.name}`}
+                          disabled={!coming || !open}
+                          value={coming ? (meals[e.id] ?? "") : ""}
+                          onChange={(v) => setMeals((a) => ({ ...a, [e.id]: v.target.value }))}
+                          maxLength={200}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+                <div className="reply-field">
+                  <span aria-hidden="true">{copy.dietary}</span>
+                  <Input
+                    aria-label={`${copy.dietary} — ${guest.name}`}
+                    disabled={!open}
+                    value={needs}
+                    onChange={(v) =>
+                      setDietary((all) => ({
+                        ...all,
+                        ...Object.fromEntries(withMeal.map((e) => [e.id, v.target.value])),
+                      }))
+                    }
+                    maxLength={1000}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+          {promisesSong(
+            attending.map((e) => e.id),
+            data.songEvents,
+          ) && (
+            <div className="reply-row">
+              <p className="reply-row-label">{copy.songRow}</p>
+              <div className="reply-row-body">
+                <SongPicker guestId={guest.id} data={data} locale={locale} />
+              </div>
+            </div>
+          )}
+          <div className="reply-contact">
+            <button
+              type="button"
+              className="reply-fold"
+              aria-expanded={contactOpen}
+              aria-label={`${copy.contactRow} — ${guest.name}`}
+              onClick={() => setContactOpen((value) => !value)}
+            >
+              <ChevronDown aria-hidden="true" />
+              <span>{copy.contactRow}</span>
+            </button>
+            {contactOpen && (
+              <div className="reply-contact-body">
+                <div className="reply-contact-grid">
+                  <Input
+                    type="email"
+                    dir="ltr"
+                    aria-label={`${copy.email} — ${guest.name}`}
+                    placeholder={copy.email}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    maxLength={254}
+                  />
+                  <div className="flex gap-2" dir="ltr">
+                    <Input
+                      className="w-20 shrink-0"
+                      aria-label={`${copy.callingCode} — ${guest.name}`}
+                      list={`calling-codes-${guest.id}`}
+                      inputMode="tel"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value)}
+                      maxLength={5}
+                    />
+                    <datalist id={`calling-codes-${guest.id}`}>
+                      {callingCodes.map((value) => (
+                        <option key={value} value={value} />
+                      ))}
+                    </datalist>
+                    <Input
+                      type="tel"
+                      className="min-w-0 flex-1"
+                      aria-label={`${copy.whatsapp} — ${guest.name}`}
+                      placeholder={copy.whatsapp}
+                      value={whatsapp}
+                      onChange={(e) => setWhatsapp(e.target.value)}
+                      maxLength={40}
+                    />
+                  </div>
+                </div>
+                {whatsapp && (
+                  <label className="flex items-start gap-3 text-sm">
+                    <Checkbox checked={consent} onCheckedChange={(v) => setConsent(v === true)} />
+                    {copy.consent}
+                  </label>
+                )}
+                <p className="text-xs leading-5 text-muted-foreground">{copy.notice}</p>
+              </div>
+            )}
+          </div>
+          {message && (
+            <p role="alert" className="text-sm text-destructive">
+              {message}
+            </p>
+          )}
         </div>
-      )}
-      <div className="guest-contact-grid">
-        <div className="grid grid-cols-2 gap-2">
-          <Input
-            aria-label={`${c.firstName} — ${guest.name}`}
-            placeholder={c.firstName}
-            value={firstName}
-            onChange={(e) => setFirst(e.target.value)}
-            maxLength={100}
-          />
-          <Input
-            aria-label={`${c.lastName} — ${guest.name}`}
-            placeholder={c.lastName}
-            value={lastName}
-            onChange={(e) => setLast(e.target.value)}
-            maxLength={100}
-          />
-        </div>
-        <Input
-          type="email"
-          dir="ltr"
-          aria-label={`${copy.email} — ${guest.name}`}
-          placeholder={copy.email}
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          maxLength={254}
-        />
-        <div className="flex gap-2" dir="ltr">
-          <Input
-            className="w-20 shrink-0"
-            aria-label={`${copy.callingCode} — ${guest.name}`}
-            list={`calling-codes-${guest.id}`}
-            inputMode="tel"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            maxLength={5}
-          />
-          <datalist id={`calling-codes-${guest.id}`}>
-            {callingCodes.map((value) => (
-              <option key={value} value={value} />
-            ))}
-          </datalist>
-          <Input
-            type="tel"
-            className="min-w-0 flex-1"
-            aria-label={`${copy.whatsapp} — ${guest.name}`}
-            placeholder={copy.whatsapp}
-            value={whatsapp}
-            onChange={(e) => setWhatsapp(e.target.value)}
-            maxLength={40}
-          />
-        </div>
-        <div className="space-y-2">
-          {withMeal.map((e) => {
-            // The dish belongs to the row; it opens once the person is marked as coming.
-            const coming = answers[e.id] === true;
-            const label =
-              withMeal.length > 1 ? `${copy.meal} — ${guestText(e.name, locale)}` : copy.meal;
-            return mealOptions.length ? (
-              <Choice
-                key={e.id}
-                label={`${label} — ${guest.name}`}
-                placeholder={label}
-                disabled={!coming || !open}
-                value={coming ? (meals[e.id] ?? "") : ""}
-                onChange={(v) => setMeals((a) => ({ ...a, [e.id]: v }))}
-                options={[...new Set([...mealOptions, meals[e.id] ?? ""])]
-                  .filter(Boolean)
-                  .map((meal) => ({ value: meal, label: meal }))}
-              />
-            ) : (
-              <Input
-                key={e.id}
-                aria-label={`${label} — ${guest.name}`}
-                placeholder={label}
-                disabled={!coming || !open}
-                value={coming ? (meals[e.id] ?? "") : ""}
-                onChange={(v) => setMeals((a) => ({ ...a, [e.id]: v.target.value }))}
-                maxLength={200}
-              />
-            );
-          })}
-        </div>
-      </div>
-      {whatsapp && (
-        <label className="mt-4 flex items-start gap-3 text-sm">
-          <Checkbox checked={consent} onCheckedChange={(v) => setConsent(v === true)} />
-          {copy.consent}
-        </label>
-      )}
-      {coming === true && withMeal.length > 0 && (
-        // One line per person, there as soon as the person comes: ticking moments moves nothing.
-        <Input
-          className="mt-4"
-          aria-label={`${copy.dietary} — ${guest.name}`}
-          placeholder={copy.dietary}
-          disabled={!open}
-          value={needs}
-          onChange={(v) =>
-            setDietary((all) => ({
-              ...all,
-              ...Object.fromEntries(withMeal.map((e) => [e.id, v.target.value])),
-            }))
-          }
-          maxLength={1000}
-        />
-      )}
-      {promisesSong(
-        attending.map((e) => e.id),
-        data.songEvents,
-      ) && (
-        <div className="mt-5">
-          <SongPicker guestId={guest.id} data={data} locale={locale} />
-        </div>
-      )}
-      {message && (
-        <p role="alert" className="mt-4 text-sm text-destructive">
-          {message}
-        </p>
       )}
       <Dialog open={!!conflict} onOpenChange={(v) => !v && setConflict(null)}>
         <DialogContent>

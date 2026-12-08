@@ -63,7 +63,8 @@ function invitation(
   return {
     viewerId: "viewer",
     postcardUrl: "",
-    recipient: null,
+    // Camille is the one signed in: her card comes first.
+    recipient: { name: "Camille Exemple", sign_in_email: "camille@example.com" },
     group: {
       id: group,
       display_name: "Famille Exemple",
@@ -133,6 +134,7 @@ describe("Reply with the song promise", () => {
   it("asks for a song only once a guest is marked as attending", () => {
     page(<GroupRsvp data={invitation()} locale="en" />);
     expect(screen.queryByText(promise)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reply — Alex Exemple" }));
     fireEvent.click(screen.getByRole("button", { name: "I won't attend — Alex Exemple" }));
     expect(screen.queryByText(promise)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
@@ -193,7 +195,7 @@ describe("Reply with the song promise", () => {
 
   it("asks for an answer when nothing was chosen for anyone", async () => {
     page(<GroupRsvp data={invitation()} locale="en" />);
-    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save our replies" }));
     expect(await screen.findByText("Choose yes or no for each event.")).toBeInTheDocument();
     expect(calls.response).not.toHaveBeenCalled();
   });
@@ -203,7 +205,7 @@ describe("Reply with the song promise", () => {
     calls.response.mockResolvedValue({ conflict: false, current: { version: 1 } });
     page(<GroupRsvp data={invitation()} locale="en" />);
     fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save our replies" }));
     expect(await screen.findByText("Your reply has been saved.")).toBeInTheDocument();
     expect(calls.response).toHaveBeenCalledTimes(1);
     expect(calls.response.mock.calls[0]?.[0].data).toMatchObject({
@@ -213,13 +215,113 @@ describe("Reply with the song promise", () => {
     expect(calls.contact).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the dish in each person's row and opens it once they are coming", () => {
+  it("asks for the dish in the card of someone coming, under its own row", () => {
     page(<GroupRsvp data={invitation({}, { mealOptions: ["Fish", "Vegetarian"] })} locale="en" />);
-    const dish = screen.getByRole("combobox", { name: "Meal choice — Camille Exemple" });
-    expect(dish).toBeDisabled();
+    const dish = (name: string) =>
+      screen.queryByRole("combobox", { name: `Meal choice — ${name}` });
+    // Nothing about the meal before the person says they come.
+    expect(dish("Camille Exemple")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
-    expect(screen.getByRole("combobox", { name: "Meal choice — Camille Exemple" })).toBeEnabled();
-    expect(screen.getByRole("combobox", { name: "Meal choice — Alex Exemple" })).toBeDisabled();
+    expect(dish("Camille Exemple")).toBeEnabled();
+    expect(dish("Camille Exemple")).toHaveTextContent("Select a dish");
+    expect(screen.getByText("Your meal")).toBeInTheDocument();
+    // Someone not coming is not asked what they will eat.
+    fireEvent.click(screen.getByRole("button", { name: "I won't attend — Camille Exemple" }));
+    expect(dish("Camille Exemple")).toBeNull();
+    expect(dish("Alex Exemple")).toBeNull();
+  });
+
+  it("opens the first person's card, and keeps the others on one line until asked", () => {
+    page(<GroupRsvp data={invitation()} locale="en" />);
+    // Camille, first of the group: her card is open, nothing chosen yet.
+    for (const name of ["I will attend — Camille Exemple", "I won't attend — Camille Exemple"])
+      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "false");
+    // Alex: his name, where he stands, and one button.
+    expect(screen.queryByRole("button", { name: /attend — Alex Exemple/ })).toBeNull();
+    expect(screen.getAllByText("To be answered")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Reply — Alex Exemple" }));
+    expect(screen.getByRole("button", { name: "I will attend — Alex Exemple" })).toBeEnabled();
+    expect(screen.queryByText("To be answered")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reply — Alex Exemple" })).toBeNull();
+  });
+
+  it("puts those who answered before those still to answer, each card open on its answer", () => {
+    page(
+      <GroupRsvp
+        data={invitation({
+          // Seen from the administration, nobody is signed in: only the answers order the cards.
+          recipient: null,
+          responses: [
+            {
+              id: "r1",
+              guest_id: camille,
+              event_id: wedding,
+              attending: false,
+              meal: "",
+              version: 1,
+            },
+          ],
+        })}
+        locale="en"
+      />,
+    );
+    // Alphabetically Alex comes first; having answered, Camille does.
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      "Camille Exemple",
+      "Alex Exemple",
+    ]);
+    expect(
+      screen.getByRole("button", { name: "I won't attend — Camille Exemple" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Reply — Alex Exemple" })).toBeInTheDocument();
+  });
+
+  it("keeps the name and the contact details behind their own lines", async () => {
+    calls.contact.mockResolvedValue(true);
+    calls.response.mockResolvedValue({ conflict: false, current: { version: 1 } });
+    const lone = {
+      id: camille,
+      group_id: group,
+      name: "Camille Exemple",
+      is_plus_one: false,
+      first_name: "Camille",
+      last_name: "Exemple",
+      email: "",
+      whatsapp: "",
+    };
+    // Seen by someone whose own address is not this person's: nothing fills the address in.
+    page(<GroupRsvp data={invitation({ guests: [lone], recipient: null })} locale="en" />);
+    const first = () => screen.queryByRole("textbox", { name: "First name — Camille Exemple" });
+    const mail = () => screen.queryByRole("textbox", { name: "Email address — Camille Exemple" });
+    // The name is known: its fields wait behind "Edit the name".
+    expect(first()).toBeNull();
+    const rename = screen.getByRole("button", { name: "Edit the name — Camille Exemple" });
+    fireEvent.click(rename);
+    expect(first()).toHaveValue("Camille");
+    fireEvent.click(rename);
+    expect(first()).toBeNull();
+    // No address and no number yet, which a reply needs: the contact details are open from the start.
+    const fold = screen.getByRole("button", { name: "Contact details — Camille Exemple" });
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(mail()).toBeInTheDocument();
+    fireEvent.click(fold);
+    expect(mail()).toBeNull();
+    // Saving without them says so and opens the fold again, instead of leaving the reason hidden.
+    fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    expect(
+      await screen.findByText("An email or WhatsApp number is required for each person."),
+    ).toBeInTheDocument();
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(calls.response).not.toHaveBeenCalled();
+    fireEvent.change(mail() as HTMLElement, { target: { value: "camille@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    expect(await screen.findByText("Your reply has been saved.")).toBeInTheDocument();
+    expect(calls.contact.mock.calls[0]?.[0].data).toMatchObject({
+      firstName: "Camille",
+      lastName: "Exemple",
+      email: "camille@example.com",
+    });
   });
 
   it("says replies open soon when no event is published for the group", () => {
@@ -228,9 +330,17 @@ describe("Reply with the song promise", () => {
     expect(screen.queryByRole("button", { name: /I will attend/ })).toBeNull();
   });
 
-  it("shows the updates reminder once, with no separate contact section", () => {
+  it("says what the contact details are for where they are typed", () => {
     page(<GroupRsvp data={invitation()} locale="en" />);
-    expect(screen.getAllByText(/We'll send wedding updates only to/)).toHaveLength(1);
+    const reminder = () => screen.queryAllByText(/We'll send wedding updates only to/);
+    // Camille gave an address: her contact details are folded, and the reminder with them.
+    expect(reminder()).toHaveLength(0);
+    expect(screen.getByText("Tell us which moments each of you will attend.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Contact details — Camille Exemple" }));
+    expect(reminder()).toHaveLength(1);
+    expect(screen.getByRole("textbox", { name: "Email address — Camille Exemple" })).toHaveValue(
+      "camille@example.com",
+    );
   });
 
   it("shows both values and lets the second recipient choose when answers clash", async () => {
@@ -241,7 +351,7 @@ describe("Reply with the song promise", () => {
     });
     page(<GroupRsvp data={invitation()} locale="en" />);
     fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save our replies" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Another recipient changed this reply.")).toBeInTheDocument();
     expect(within(dialog).getByText("Not attending")).toBeInTheDocument();
@@ -258,6 +368,9 @@ describe("Reply with the song promise", () => {
     page(<GroupRsvp data={invitation({}, { rsvpOpen: false })} locale="en" />);
     expect(screen.getByText("Replies are now closed.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "I will attend — Camille Exemple" })).toBeDisabled();
+    // A card that was never opened cannot be opened any more.
+    expect(screen.getByText("To be answered")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reply — Alex Exemple" })).toBeNull();
   });
 });
 
@@ -265,10 +378,15 @@ describe("A note for the couple", () => {
   it("saves the group's optional note with the reply button", async () => {
     calls.groupNote.mockResolvedValue({ saved: true });
     page(<GroupRsvp data={invitation()} locale="en" />);
+    // The note waits behind one line, since most groups leave none.
+    expect(screen.queryByLabelText("A note for the couple")).toBeNull();
+    const fold = screen.getByRole("button", { name: "Leave a note for the couple (optional)" });
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(fold);
     fireEvent.change(screen.getByLabelText("A note for the couple"), {
       target: { value: "  I will only be at the church.  " },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save our replies" }));
     await waitFor(() =>
       expect(calls.groupNote).toHaveBeenCalledExactlyOnceWith({
         data: { groupId: group, text: "I will only be at the church." },
@@ -280,10 +398,11 @@ describe("A note for the couple", () => {
 
   it("shows the note already saved and does not send it again unchanged", async () => {
     page(<GroupRsvp data={invitation({ groupMessage: "See you there" })} locale="en" />);
+    // A note already written is shown without a click.
     const note = screen.getByLabelText("A note for the couple");
     expect(note).toHaveValue("See you there");
     expect(note).toHaveAttribute("placeholder", "(Optional)");
-    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save our replies" }));
     await screen.findByRole("status");
     expect(calls.groupNote).not.toHaveBeenCalled();
   });
@@ -312,6 +431,7 @@ describe("A note for the couple", () => {
         locale="en"
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
     // One dish to choose, for the dinner: the field needs no moment in its name.
     expect(screen.getAllByLabelText("Meal choice — Camille Exemple")).toHaveLength(1);
     expect(screen.queryByLabelText(/— Church — Camille Exemple/)).toBeNull();
@@ -380,9 +500,12 @@ describe("Coming or not, then the whole programme or a part", () => {
     expect(
       screen.getByRole("button", { name: "The whole programme — Camille Exemple" }),
     ).toHaveAttribute("aria-pressed", "true");
-    // The moments are on the same line from the start, all ticked.
-    expect(screen.getAllByRole("checkbox")).toHaveLength(3);
-    for (const box of screen.getAllByRole("checkbox")) expect(box).toBeChecked();
+    // The whole programme names its moments on one line; there is nothing to tick.
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    expect(
+      screen.getByRole("group", { name: "The programme — Camille Exemple" }),
+    ).toHaveTextContent("Church · Dinner · Party");
+    expect(screen.getByText("Which moments?")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
     await waitFor(() => expect(calls.response).toHaveBeenCalledTimes(3));
     expect(sent().every(([, attending]) => attending)).toBe(true);
@@ -393,12 +516,14 @@ describe("Coming or not, then the whole programme or a part", () => {
     calls.response.mockResolvedValue({ version: 1 });
     page(<GroupRsvp data={invitation(three)} locale="en" />);
     fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
-    // Unticking a moment is enough to say "only a part".
-    fireEvent.click(screen.getByRole("checkbox", { name: "Dinner — Camille Exemple" }));
+    // "Only a part" puts a box before each moment, all ticked to start with.
+    fireEvent.click(screen.getByRole("button", { name: "Only a part — Camille Exemple" }));
     expect(screen.getByRole("button", { name: "Only a part — Camille Exemple" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
+    for (const box of screen.getAllByRole("checkbox")) expect(box).toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Dinner — Camille Exemple" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Party — Camille Exemple" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Church — Camille Exemple" }));
     // Nothing ticked any more: the reply is not sent.
@@ -434,9 +559,12 @@ describe("Coming or not, then the whole programme or a part", () => {
     expect(promise()).toBeNull();
     fireEvent.click(screen.getByRole("checkbox", { name: "Party — Camille Exemple" }));
     expect(promise()).toBeInTheDocument();
-    // Back to the whole programme, every moment shows ticked again.
+    // Back to the whole programme, the boxes give way to the names of every moment.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Party — Camille Exemple" }));
+    expect(promise()).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "The whole programme — Camille Exemple" }));
-    for (const box of screen.getAllByRole("checkbox")) expect(box).toBeChecked();
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    expect(promise()).toBeInTheDocument();
   });
 
   it("asks for allergies once per person and keeps them with every meal attended", async () => {
@@ -449,6 +577,8 @@ describe("Coming or not, then the whole programme or a part", () => {
     fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
     expect(needs()).toHaveLength(1);
     // Ticking and unticking moments neither adds nor removes a line.
+    fireEvent.click(screen.getByRole("button", { name: "Only a part — Camille Exemple" }));
+    expect(needs()).toHaveLength(1);
     fireEvent.click(screen.getByRole("checkbox", { name: "Party — Camille Exemple" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Church — Camille Exemple" }));
     expect(needs()).toHaveLength(1);
