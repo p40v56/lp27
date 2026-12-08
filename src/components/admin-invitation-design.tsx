@@ -5,6 +5,8 @@ import {
   ArrowUp,
   Eye,
   EyeOff,
+  LayoutList,
+  SlidersHorizontal,
   ImagePlus,
   Minus,
   RotateCcw,
@@ -12,6 +14,7 @@ import {
   Trash2,
   Type,
 } from "lucide-react";
+import { PageHead, Panel } from "./admin-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -253,318 +256,318 @@ export function InvitationDesignManager({
   };
 
   return (
-    <section aria-labelledby="card-design">
-      <h2 id="card-design" className="font-display text-3xl">
-        La carte d’invitation
-      </h2>
-      <p className="mt-3 max-w-3xl text-sm text-muted-foreground">
-        La carte est faite d’éléments placés les uns sous les autres. Choisissez un élément pour
-        régler son texte, sa police, sa taille et sa place ; montez-le ou descendez-le avec les
-        flèches. Les invités ne voient vos changements qu’après l’enregistrement.
-      </p>
+    <section>
+      <PageHead
+        title="La carte d’invitation"
+        note="La carte est faite d’éléments placés les uns sous les autres. Choisissez un élément pour régler son texte, sa police, sa taille et sa place ; montez-le ou descendez-le avec les flèches. Les invités ne voient vos changements qu’après l’enregistrement."
+      />
 
-      <div className="card-editor mt-8">
-        <div className="min-w-0">
-          <h3 className="mb-3 font-display text-2xl">Éléments de la carte</h3>
-          <ol className="card-blocks">
-            {blocks.map((b, position) => (
-              <li key={b.id} data-chosen={b.id === chosen} data-hidden={!b.visible}>
-                <button
-                  type="button"
-                  className="card-block-name"
-                  aria-pressed={b.id === chosen}
-                  onClick={() => {
-                    setChosen(b.id);
-                    cursor.current = null;
-                  }}
-                >
-                  {blockName(b, blocks)}
-                </button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={`Monter : ${blockName(b, blocks)}`}
-                  disabled={position === 0}
-                  onClick={() => move(b.id, -1)}
-                >
-                  <ArrowUp />
-                </Button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={`Descendre : ${blockName(b, blocks)}`}
-                  disabled={position === blocks.length - 1}
-                  onClick={() => move(b.id, 1)}
-                >
-                  <ArrowDown />
-                </Button>
-                {b.kind !== "button" && (
+      <div className="card-editor">
+        <div className="admin-panel-stack min-w-0">
+          <Panel title="Éléments de la carte" icon={LayoutList}>
+            <ol className="card-blocks">
+              {blocks.map((b, position) => (
+                <li key={b.id} data-chosen={b.id === chosen} data-hidden={!b.visible}>
+                  <button
+                    type="button"
+                    className="card-block-name"
+                    aria-pressed={b.id === chosen}
+                    onClick={() => {
+                      setChosen(b.id);
+                      cursor.current = null;
+                    }}
+                  >
+                    {blockName(b, blocks)}
+                  </button>
                   <Button
                     size="icon"
                     variant="ghost"
-                    aria-label={`${b.visible ? "Masquer" : "Afficher"} : ${blockName(b, blocks)}`}
-                    onClick={() => change(b.id, { visible: !b.visible })}
+                    aria-label={`Monter : ${blockName(b, blocks)}`}
+                    disabled={position === 0}
+                    onClick={() => move(b.id, -1)}
                   >
-                    {b.visible ? <Eye /> : <EyeOff />}
+                    <ArrowUp />
                   </Button>
-                )}
-              </li>
-            ))}
-          </ol>
-          <div className="mt-4 flex flex-wrap gap-3">
-            <Button
-              variant="outline"
-              disabled={blocks.length >= cardLimits.blocks}
-              onClick={() => add("text")}
-            >
-              <Type />
-              Ajouter un texte
-            </Button>
-            <Button
-              variant="outline"
-              disabled={blocks.length >= cardLimits.blocks}
-              onClick={() => add("rule")}
-            >
-              <Minus />
-              Ajouter un filet
-            </Button>
-          </div>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`Descendre : ${blockName(b, blocks)}`}
+                    disabled={position === blocks.length - 1}
+                    onClick={() => move(b.id, 1)}
+                  >
+                    <ArrowDown />
+                  </Button>
+                  {b.kind !== "button" && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={`${b.visible ? "Masquer" : "Afficher"} : ${blockName(b, blocks)}`}
+                      onClick={() => change(b.id, { visible: !b.visible })}
+                    >
+                      {b.visible ? <Eye /> : <EyeOff />}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ol>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <Button
+                variant="outline"
+                disabled={blocks.length >= cardLimits.blocks}
+                onClick={() => add("text")}
+              >
+                <Type />
+                Ajouter un texte
+              </Button>
+              <Button
+                variant="outline"
+                disabled={blocks.length >= cardLimits.blocks}
+                onClick={() => add("rule")}
+              >
+                <Minus />
+                Ajouter un filet
+              </Button>
+            </div>
+          </Panel>
 
           {block && (
-            <div className="mt-10 grid gap-6 border-t pt-8">
-              <h3 className="font-display text-2xl">Réglages : {blockName(block, blocks)}</h3>
-
-              {(block.kind === "text" || block.kind === "button") && (
-                <>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    {languages.map((language) => (
-                      <Field key={language.value} label={`Texte · ${language.label}`}>
-                        <Textarea
-                          rows={2}
-                          dir={language.value === "ar" ? "rtl" : "ltr"}
-                          value={block.text[language.value] ?? ""}
-                          maxLength={cardLimits.text}
-                          onChange={(e) =>
-                            setWords(block.id, block.text, language.value, e.target.value)
-                          }
-                          onSelect={(e) => {
-                            cursor.current = {
-                              locale: language.value,
-                              start: e.currentTarget.selectionStart,
-                              end: e.currentTarget.selectionEnd,
-                            };
-                          }}
-                        />
-                      </Field>
-                    ))}
-                  </div>
-                  <div>
-                    <p className="mb-2 text-sm">
-                      Insérer une référence, remplacée pour chaque invité
-                    </p>
-                    <div className="card-tokens">
-                      {cardTokens.map(({ token, meaning }) => (
-                        <button
-                          key={token}
-                          type="button"
-                          title={meaning}
-                          aria-label={`Insérer ${token} : ${meaning}`}
-                          onClick={() => insert(token)}
-                        >
-                          {token}
-                        </button>
+            <Panel title={`Réglages : ${blockName(block, blocks)}`} icon={SlidersHorizontal}>
+              <div className="grid gap-6">
+                {(block.kind === "text" || block.kind === "button") && (
+                  <>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      {languages.map((language) => (
+                        <Field key={language.value} label={`Texte · ${language.label}`}>
+                          <Textarea
+                            rows={2}
+                            dir={language.value === "ar" ? "rtl" : "ltr"}
+                            value={block.text[language.value] ?? ""}
+                            maxLength={cardLimits.text}
+                            onChange={(e) =>
+                              setWords(block.id, block.text, language.value, e.target.value)
+                            }
+                            onSelect={(e) => {
+                              cursor.current = {
+                                locale: language.value,
+                                start: e.currentTarget.selectionStart,
+                                end: e.currentTarget.selectionEnd,
+                              };
+                            }}
+                          />
+                        </Field>
                       ))}
                     </div>
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      La référence va dans le texte où se trouve le curseur. Une langue laissée vide
-                      reprend le texte français. Une ligne dont la référence n’a encore rien à
-                      afficher (date non saisie, par exemple) n’apparaît pas sur la carte.
-                    </p>
-                  </div>
-                </>
-              )}
+                    <div>
+                      <p className="mb-2 text-sm">
+                        Insérer une référence, remplacée pour chaque invité
+                      </p>
+                      <div className="card-tokens">
+                        {cardTokens.map(({ token, meaning }) => (
+                          <button
+                            key={token}
+                            type="button"
+                            title={meaning}
+                            aria-label={`Insérer ${token} : ${meaning}`}
+                            onClick={() => insert(token)}
+                          >
+                            {token}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        La référence va dans le texte où se trouve le curseur. Une langue laissée
+                        vide reprend le texte français. Une ligne dont la référence n’a encore rien
+                        à afficher (date non saisie, par exemple) n’apparaît pas sur la carte.
+                      </p>
+                    </div>
+                  </>
+                )}
 
-              {block.kind === "text" && (
-                <>
-                  <div className="grid gap-4 sm:grid-cols-3">
-                    <Field label="Police">
-                      <Choice
-                        label="Police"
-                        value={block.font}
-                        onChange={(font) => change(block.id, { font: font as CardFont })}
-                        options={Object.entries(cardFonts).map(([value, font]) => ({
-                          value,
-                          label: font.label,
-                        }))}
-                      />
-                    </Field>
-                    <Amount
-                      label="Taille (pixels)"
-                      value={block.size}
-                      bounds={cardLimits.size}
-                      onChange={(size) => change(block.id, { size })}
-                    />
-                    <Field label="Couleur">
-                      <Choice
-                        label="Couleur"
-                        value={block.color}
-                        onChange={(color) => change(block.id, { color: color as CardColor })}
-                        options={Object.entries(cardColors).map(([value, color]) => ({
-                          value,
-                          label: color.label,
-                        }))}
-                      />
-                    </Field>
-                  </div>
-                  <div className="flex flex-wrap gap-x-6 gap-y-3 text-sm">
-                    {(
-                      [
-                        ["uppercase", "Majuscules"],
-                        ["italic", "Italique"],
-                        ["bold", "Gras"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <label key={key} className="flex items-center gap-2">
-                        <Checkbox
-                          checked={block[key]}
-                          onCheckedChange={(v) => change(block.id, { [key]: v === true })}
+                {block.kind === "text" && (
+                  <>
+                    <div className="grid gap-4 sm:grid-cols-3">
+                      <Field label="Police">
+                        <Choice
+                          label="Police"
+                          value={block.font}
+                          onChange={(font) => change(block.id, { font: font as CardFont })}
+                          options={Object.entries(cardFonts).map(([value, font]) => ({
+                            value,
+                            label: font.label,
+                          }))}
                         />
-                        {label}
-                      </label>
-                    ))}
-                  </div>
-                </>
-              )}
+                      </Field>
+                      <Amount
+                        label="Taille (pixels)"
+                        value={block.size}
+                        bounds={cardLimits.size}
+                        onChange={(size) => change(block.id, { size })}
+                      />
+                      <Field label="Couleur">
+                        <Choice
+                          label="Couleur"
+                          value={block.color}
+                          onChange={(color) => change(block.id, { color: color as CardColor })}
+                          options={Object.entries(cardColors).map(([value, color]) => ({
+                            value,
+                            label: color.label,
+                          }))}
+                        />
+                      </Field>
+                    </div>
+                    <div className="flex flex-wrap gap-x-6 gap-y-3 text-sm">
+                      {(
+                        [
+                          ["uppercase", "Majuscules"],
+                          ["italic", "Italique"],
+                          ["bold", "Gras"],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <label key={key} className="flex items-center gap-2">
+                          <Checkbox
+                            checked={block[key]}
+                            onCheckedChange={(v) => change(block.id, { [key]: v === true })}
+                          />
+                          {label}
+                        </label>
+                      ))}
+                    </div>
+                  </>
+                )}
 
-              {block.kind === "image" && (
-                <div className="grid items-end gap-4 sm:grid-cols-[1fr_auto]">
+                {block.kind === "image" && (
+                  <div className="grid items-end gap-4 sm:grid-cols-[1fr_auto]">
+                    <Amount
+                      label="Largeur (en % de la carte)"
+                      value={block.width}
+                      bounds={cardLimits.imageWidth}
+                      onChange={(width) => change(block.id, { width })}
+                    />
+                    <Button
+                      variant="outline"
+                      disabled={uploading}
+                      onClick={() => picker.current?.click()}
+                    >
+                      <ImagePlus />
+                      {uploading ? "Import en cours…" : "Remplacer l’illustration"}
+                    </Button>
+                    <input
+                      ref={picker}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="sr-only"
+                      aria-label="Fichier de l’illustration"
+                      onChange={(e) => {
+                        void replaceArt(e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                  </div>
+                )}
+
+                {block.kind === "rule" && (
                   <Amount
-                    label="Largeur (en % de la carte)"
+                    label="Longueur (pixels)"
                     value={block.width}
-                    bounds={cardLimits.imageWidth}
+                    bounds={cardLimits.ruleWidth}
                     onChange={(width) => change(block.id, { width })}
                   />
-                  <Button
-                    variant="outline"
-                    disabled={uploading}
-                    onClick={() => picker.current?.click()}
-                  >
-                    <ImagePlus />
-                    {uploading ? "Import en cours…" : "Remplacer l’illustration"}
-                  </Button>
-                  <input
-                    ref={picker}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    className="sr-only"
-                    aria-label="Fichier de l’illustration"
-                    onChange={(e) => {
-                      void replaceArt(e.target.files?.[0]);
-                      e.target.value = "";
-                    }}
+                )}
+
+                <div className="grid items-end gap-4 sm:grid-cols-2">
+                  <Amount
+                    label="Espace au-dessus (pixels)"
+                    value={block.space}
+                    bounds={cardLimits.space}
+                    onChange={(space) => change(block.id, { space })}
                   />
+                  <fieldset>
+                    <legend className="mb-2 text-sm">Position</legend>
+                    <div className="flex gap-2">
+                      {alignments.map((side) => (
+                        <Button
+                          key={side.value}
+                          size="sm"
+                          variant={block.align === side.value ? "secondary" : "outline"}
+                          aria-pressed={block.align === side.value}
+                          onClick={() => change(block.id, { align: side.value })}
+                        >
+                          {side.label}
+                        </Button>
+                      ))}
+                    </div>
+                  </fieldset>
                 </div>
-              )}
 
-              {block.kind === "rule" && (
-                <Amount
-                  label="Longueur (pixels)"
-                  value={block.width}
-                  bounds={cardLimits.ruleWidth}
-                  onChange={(width) => change(block.id, { width })}
-                />
-              )}
-
-              <div className="grid items-end gap-4 sm:grid-cols-2">
-                <Amount
-                  label="Espace au-dessus (pixels)"
-                  value={block.space}
-                  bounds={cardLimits.space}
-                  onChange={(space) => change(block.id, { space })}
-                />
-                <fieldset>
-                  <legend className="mb-2 text-sm">Position</legend>
-                  <div className="flex gap-2">
-                    {alignments.map((side) => (
-                      <Button
-                        key={side.value}
-                        size="sm"
-                        variant={block.align === side.value ? "secondary" : "outline"}
-                        aria-pressed={block.align === side.value}
-                        onClick={() => change(block.id, { align: side.value })}
-                      >
-                        {side.label}
-                      </Button>
-                    ))}
+                {(block.kind === "text" || block.kind === "rule") && (
+                  <div>
+                    <Button variant="outline" onClick={() => remove(block.id)}>
+                      <Trash2 />
+                      Retirer cet élément
+                    </Button>
                   </div>
-                </fieldset>
+                )}
+                {block.kind === "button" && (
+                  <p className="text-xs text-muted-foreground">
+                    Ce lien ouvre l’espace des invités : il peut être déplacé et renommé, pas
+                    retiré.
+                  </p>
+                )}
               </div>
-
-              {(block.kind === "text" || block.kind === "rule") && (
-                <div>
-                  <Button variant="outline" onClick={() => remove(block.id)}>
-                    <Trash2 />
-                    Retirer cet élément
-                  </Button>
-                </div>
-              )}
-              {block.kind === "button" && (
-                <p className="text-xs text-muted-foreground">
-                  Ce lien ouvre l’espace des invités : il peut être déplacé et renommé, pas retiré.
-                </p>
-              )}
-            </div>
+            </Panel>
           )}
         </div>
 
         <aside className="card-preview" aria-label="Aperçu de la carte">
-          <div className="mb-4 grid gap-3">
-            {data.groups.length > 0 && (
-              <Field label="Aperçu pour le groupe">
-                <Choice
-                  label="Aperçu pour le groupe"
-                  value={groupId}
-                  onChange={setGroupId}
-                  options={data.groups.map((g) => ({ value: g.id, label: g.display_name }))}
-                />
-              </Field>
-            )}
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Langue de l’aperçu">
-              {languages.map((language) => (
-                <Button
-                  key={language.value}
-                  size="sm"
-                  variant={locale === language.value ? "secondary" : "outline"}
-                  aria-pressed={locale === language.value}
-                  onClick={() => setLocale(language.value)}
-                >
-                  {language.label}
-                </Button>
-              ))}
+          <Panel title="Aperçu" icon={Eye}>
+            <div className="mb-4 grid gap-3">
+              {data.groups.length > 0 && (
+                <Field label="Aperçu pour le groupe">
+                  <Choice
+                    label="Aperçu pour le groupe"
+                    value={groupId}
+                    onChange={setGroupId}
+                    options={data.groups.map((g) => ({ value: g.id, label: g.display_name }))}
+                  />
+                </Field>
+              )}
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Langue de l’aperçu">
+                {languages.map((language) => (
+                  <Button
+                    key={language.value}
+                    size="sm"
+                    variant={locale === language.value ? "secondary" : "outline"}
+                    aria-pressed={locale === language.value}
+                    onClick={() => setLocale(language.value)}
+                  >
+                    {language.label}
+                  </Button>
+                ))}
+              </div>
             </div>
-          </div>
-          <div
-            className="card-preview-paper private-postcard"
-            dir={locale === "ar" ? "rtl" : "ltr"}
-            lang={locale === "ar-Latn" ? "ar" : locale}
-          >
-            <InvitationCard
-              design={{ blocks }}
-              values={values}
-              locale={locale}
-              imageUrl={imageUrl}
-            />
-          </div>
-          {!imageUrl && (
-            <p className="mt-3 text-xs text-muted-foreground">
-              Aucune illustration pour l’instant : choisissez l’élément « Illustration » pour en
-              importer une.
-            </p>
-          )}
+            <div
+              className="card-preview-paper private-postcard"
+              dir={locale === "ar" ? "rtl" : "ltr"}
+              lang={locale === "ar-Latn" ? "ar" : locale}
+            >
+              <InvitationCard
+                design={{ blocks }}
+                values={values}
+                locale={locale}
+                imageUrl={imageUrl}
+              />
+            </div>
+            {!imageUrl && (
+              <p className="mt-3 text-xs text-muted-foreground">
+                Aucune illustration pour l’instant : choisissez l’élément « Illustration » pour en
+                importer une.
+              </p>
+            )}
+          </Panel>
         </aside>
       </div>
 
-      <div className="mt-10 flex flex-wrap items-center gap-4 border-t pt-6">
+      <div className="mt-8 flex flex-wrap items-center gap-4">
         <Button disabled={busy || !dirty} onClick={() => void save()}>
           <Save />
           Enregistrer la carte

@@ -1,6 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Plus, Save, Trash2 } from "lucide-react";
+import {
+  Armchair,
+  Link2,
+  MailOpen,
+  Music,
+  Plus,
+  Save,
+  Trash2,
+  UtensilsCrossed,
+} from "lucide-react";
+import { PageHead, Panel } from "./admin-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -86,59 +96,58 @@ export function SettingsManager({
   }
 
   return (
-    <section className="max-w-3xl">
-      <h2 className="font-display text-3xl">Réglages du mariage</h2>
-      <p className="mt-3 text-sm text-muted-foreground">
-        Ces informations ne figurent ni sur la page publique ni dans le code : elles ne sont
-        transmises qu’aux invités connectés.
-      </p>
+    <section className="max-w-4xl">
+      <PageHead
+        title="Réglages du mariage"
+        note="Ces informations ne figurent ni sur la page publique ni dans le code : elles ne sont transmises qu’aux invités connectés."
+      />
       {!!missing.length && (
-        <p role="alert" className="mt-5 border-l-2 border-destructive pl-4 text-sm">
+        <p role="alert" className="mb-6 border-l-2 border-destructive pl-4 text-sm">
           À compléter pour le faire-part : {missing.join(", ")}. Tant qu’un champ est vide, la ligne
           correspondante n’apparaît pas sur l’invitation.
         </p>
       )}
-      <form onSubmit={submit} className="mt-8 space-y-10">
-        <fieldset className="grid gap-5 sm:grid-cols-2">
-          <legend className="mb-5 font-display text-2xl">Le faire-part</legend>
-          <Field label="Vos prénoms, tels qu’ils s’affichent">
-            <Input value={names} onChange={(e) => setNames(e.target.value)} maxLength={120} />
-          </Field>
-          <Field label="Date du mariage">
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          </Field>
-          <Field label="Lieu, tel qu’il s’affiche">
-            <Input value={venue} onChange={(e) => setVenue(e.target.value)} maxLength={300} />
-          </Field>
-          <Field label="Fuseau horaire du lieu">
-            <Input
-              list="wedding-zones"
-              value={zone}
-              onChange={(e) => setZone(e.target.value)}
-              required
+      <form onSubmit={submit} className="admin-panel-stack">
+        <Panel title="Le faire-part" icon={MailOpen}>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field label="Vos prénoms, tels qu’ils s’affichent">
+              <Input value={names} onChange={(e) => setNames(e.target.value)} maxLength={120} />
+            </Field>
+            <Field label="Date du mariage">
+              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            </Field>
+            <Field label="Lieu, tel qu’il s’affiche">
+              <Input value={venue} onChange={(e) => setVenue(e.target.value)} maxLength={300} />
+            </Field>
+            <Field label="Fuseau horaire du lieu">
+              <Input
+                list="wedding-zones"
+                value={zone}
+                onChange={(e) => setZone(e.target.value)}
+                required
+              />
+            </Field>
+            <datalist id="wedding-zones">
+              {zones.map((value) => (
+                <option key={value} value={value} />
+              ))}
+            </datalist>
+            <Field label="Date limite de réponse">
+              <Input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+            </Field>
+            <Choice
+              label="Langue par défaut"
+              value={language}
+              onChange={(v) => setLanguage(v as WeddingLocale)}
+              options={languages}
             />
-          </Field>
-          <datalist id="wedding-zones">
-            {zones.map((value) => (
-              <option key={value} value={value} />
-            ))}
-          </datalist>
-          <Field label="Date limite de réponse">
-            <Input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
-          </Field>
-          <Choice
-            label="Langue par défaut"
-            value={language}
-            onChange={(v) => setLanguage(v as WeddingLocale)}
-            options={languages}
-          />
-          <label className="flex items-center gap-3 text-sm sm:col-span-2">
-            <Checkbox checked={rsvpOpen} onCheckedChange={(v) => setRsvpOpen(v === true)} />
-            Réponses ouvertes (décocher après le mariage ou pour clore les réponses)
-          </label>
-        </fieldset>
-        <fieldset>
-          <legend className="mb-5 font-display text-2xl">Plats proposés aux invités</legend>
+            <label className="flex items-center gap-3 text-sm sm:col-span-2">
+              <Checkbox checked={rsvpOpen} onCheckedChange={(v) => setRsvpOpen(v === true)} />
+              Réponses ouvertes (décocher après le mariage ou pour clore les réponses)
+            </label>
+          </div>
+        </Panel>
+        <Panel title="Plats proposés aux invités" icon={UtensilsCrossed}>
           <div className="space-y-3">
             {meals.map((meal, index) => (
               <div key={index} className="flex gap-2">
@@ -173,12 +182,12 @@ export function SettingsManager({
               Ajouter un plat
             </Button>
             <p className="text-xs text-muted-foreground">
-              Sans plat dans cette liste, les invités écrivent leur choix librement.
+              Sans plat dans cette liste, les invités écrivent leur choix librement. Dans les
+              réponses, ce qui précède la première virgule sert de nom au plat.
             </p>
           </div>
-        </fieldset>
-        <fieldset>
-          <legend className="mb-5 font-display text-2xl">Spotify</legend>
+        </Panel>
+        <Panel title="Spotify" icon={Music}>
           <div className="max-w-md space-y-5">
             <Field label="Dernier jour pour modifier les chansons">
               <Input type="date" value={cutoff} onChange={(e) => setCutoff(e.target.value)} />
@@ -192,9 +201,8 @@ export function SettingsManager({
             </label>
           </div>
           <SpotifyCheck />
-        </fieldset>
-        <fieldset>
-          <legend className="mb-5 font-display text-2xl">Visibilité du plan de table</legend>
+        </Panel>
+        <Panel title="Visibilité du plan de table" icon={Armchair}>
           <div className="max-w-md space-y-5">
             <div>
               <Choice
@@ -221,14 +229,16 @@ export function SettingsManager({
               />
             </Field>
           </div>
-        </fieldset>
+        </Panel>
         <Button disabled={busy}>
           <Save />
           Enregistrer les réglages
         </Button>
       </form>
-      <MessageLinks data={data} act={act} busy={busy} />
-      <SignInSettings data={data} act={act} busy={busy} />
+      <div className="admin-panel-stack mt-10">
+        <MessageLinks data={data} act={act} busy={busy} />
+        <SignInSettings data={data} act={act} busy={busy} />
+      </div>
     </section>
   );
 }
@@ -242,8 +252,7 @@ export function SettingsManager({
 function MessageLinks({ data, act, busy }: { data: ManagementData; act: Act; busy: boolean }) {
   const direct = readSettings(data.settings).contactLinks;
   return (
-    <div className="mt-12 border-t pt-10">
-      <h3 className="mb-5 font-display text-2xl">Liens des messages</h3>
+    <Panel title="Liens des messages" icon={Link2}>
       <label className="flex items-start gap-3 text-sm">
         <Checkbox
           className="mt-0.5"
@@ -264,6 +273,6 @@ function MessageLinks({ data, act, busy }: { data: ManagementData; act: Act; bus
           </span>
         </span>
       </label>
-    </div>
+    </Panel>
   );
 }

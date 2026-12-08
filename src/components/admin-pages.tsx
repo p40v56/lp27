@@ -1,6 +1,20 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { ImagePlus, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
+import {
+  AlignLeft,
+  BedDouble,
+  Eye,
+  ImagePlus,
+  MapPin,
+  Plus,
+  RotateCcw,
+  Save,
+  Shirt,
+  Trash2,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { PageHead, Panel } from "./admin-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -160,9 +174,11 @@ function ListAndForm<T extends { id: string }>({
   onAdd,
   addLabel,
   full,
+  icon,
   children,
 }: {
   title: string;
+  icon: LucideIcon;
   items: T[];
   selected: string;
   onSelect: (id: string) => void;
@@ -174,9 +190,8 @@ function ListAndForm<T extends { id: string }>({
   children: ReactNode;
 }) {
   return (
-    <div className="mt-10">
-      <h3 className="font-display text-2xl">{title}</h3>
-      <div className="mt-5 grid gap-8 lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">
+    <Panel title={title} icon={icon}>
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">
         <div>
           <ul className="divide-y border-y">
             {items.map((item) => (
@@ -203,7 +218,7 @@ function ListAndForm<T extends { id: string }>({
         </div>
         <div>{children}</div>
       </div>
-    </div>
+    </Panel>
   );
 }
 
@@ -304,14 +319,22 @@ export function TravelManager({ data, act, busy }: Props) {
   }
 
   return (
-    <section className="max-w-5xl">
-      <h2 className="font-display text-3xl">Venir et séjourner</h2>
-      <p className="mt-3 max-w-3xl text-sm text-muted-foreground">
-        Les lieux de la journée et les hébergements conseillés. Chaque champ est facultatif : ce qui
-        reste vide n’apparaît pas chez les invités.
-      </p>
+    <section className="max-w-6xl">
+      <PageHead
+        title="Venir et séjourner"
+        note="Les lieux de la journée et les hébergements conseillés. Chaque champ est facultatif : ce qui reste vide n’apparaît pas chez les invités."
+      >
+        <div className="w-52">
+          <Choice
+            label="Langue des textes"
+            value={locale}
+            onChange={(v) => setLocale(v as WeddingLocale)}
+            options={languages}
+          />
+        </div>
+      </PageHead>
       {neverSaved && (
-        <p className="mt-4 max-w-3xl border-l-2 border-stationery-gold pl-4 text-sm">
+        <p className="mb-6 max-w-3xl border-l-2 border-stationery-gold pl-4 text-sm">
           Cette page n’a pas encore été enregistrée. Elle est pré-remplie avec des{" "}
           <strong>exemples inventés</strong> (lieux, hôtels, prix, sites web) pour partir d’une base
           : remplacez-les par vos informations
@@ -320,238 +343,236 @@ export function TravelManager({ data, act, busy }: Props) {
           page ».
         </p>
       )}
-      <div className="mt-6 grid max-w-xs gap-2 text-sm">
-        <span>Langue des textes</span>
-        <Choice
-          label="Langue des textes"
-          value={locale}
-          onChange={(v) => setLocale(v as WeddingLocale)}
-          options={languages}
-        />
-      </div>
-
-      <div className="mt-8 grid gap-2 text-sm">
-        <span>Introduction</span>
-        <RichTextEditor
-          key={`intro:${locale}`}
-          label="Introduction"
-          dir={direction}
-          limit={pageTextLimit}
-          value={travel.intro[locale] ?? ""}
-          onChange={(value) => setTravel((t) => ({ ...t, intro: { ...t.intro, [locale]: value } }))}
-        />
-      </div>
-
-      <ListAndForm
-        title="Les lieux"
-        items={travel.places}
-        selected={placeId}
-        onSelect={setPlaceId}
-        label={(p) => guestText(p.name, "fr") || guestText(p.name, "en")}
-        detail={() => null}
-        onAdd={addPlace}
-        addLabel="Ajouter un lieu"
-        full={travel.places.length >= placeLimit}
-      >
-        {place ? (
-          <div className="space-y-5">
-            <Field label="Nom du lieu">
-              <Input
-                dir={direction}
-                maxLength={shortTextLimit}
-                value={place.name[locale] ?? ""}
-                onChange={(e) => changePlace({ name: { ...place.name, [locale]: e.target.value } })}
-              />
-            </Field>
-            <Field label="Adresse (ajoute un lien d’itinéraire)">
-              <Input
-                maxLength={shortTextLimit}
-                value={place.address}
-                onChange={(e) => changePlace({ address: e.target.value })}
-              />
-            </Field>
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Field label="Horaires">
-                <Input
-                  dir={direction}
-                  maxLength={shortTextLimit}
-                  placeholder="Cérémonie à 16h30, portes ouvertes à 16h"
-                  value={place.schedule[locale] ?? ""}
-                  onChange={(e) =>
-                    changePlace({ schedule: { ...place.schedule, [locale]: e.target.value } })
-                  }
-                />
-              </Field>
-              <Field label="Parking">
-                <Input
-                  dir={direction}
-                  maxLength={shortTextLimit}
-                  placeholder="Parking gratuit de 80 places devant l’entrée"
-                  value={place.parking[locale] ?? ""}
-                  onChange={(e) =>
-                    changePlace({ parking: { ...place.parking, [locale]: e.target.value } })
-                  }
-                />
-              </Field>
-            </div>
-            <div className="grid gap-2 text-sm">
-              <span>Texte libre</span>
-              <RichTextEditor
-                key={`place:${place.id}:${locale}`}
-                label="Texte libre du lieu"
-                dir={direction}
-                limit={pageTextLimit}
-                value={place.notes[locale] ?? ""}
-                onChange={(value) => changePlace({ notes: { ...place.notes, [locale]: value } })}
-              />
-            </div>
-            <PhotoField
-              label="Photo du lieu"
-              url={pictures.urls[place.image] ?? artUrl(place.image)}
-              busy={pictures.busy}
-              onImport={async (file) => {
-                const path = await pictures.importPicture(file);
-                if (path) changePlace({ image: path });
-              }}
-              onRemove={() => changePlace({ image: "" })}
+      <div className="admin-panel-stack">
+        <Panel title="Introduction" icon={AlignLeft}>
+          <div className="grid gap-2 text-sm">
+            <RichTextEditor
+              key={`intro:${locale}`}
+              label="Introduction"
+              dir={direction}
+              limit={pageTextLimit}
+              value={travel.intro[locale] ?? ""}
+              onChange={(value) =>
+                setTravel((t) => ({ ...t, intro: { ...t.intro, [locale]: value } }))
+              }
             />
-            <div className="flex justify-end">
-              <Button type="button" variant="ghost" onClick={removePlace}>
-                <Trash2 />
-                Supprimer ce lieu
-              </Button>
-            </div>
           </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">Choisissez un lieu, ou ajoutez-en un.</p>
-        )}
-      </ListAndForm>
+        </Panel>
 
-      <ListAndForm
-        title="Les hébergements"
-        items={travel.stays}
-        selected={stayId}
-        onSelect={setStayId}
-        label={(s) => s.name}
-        detail={(s) => (s.standing ? <StandingBadge standing={s.standing} /> : null)}
-        onAdd={addStay}
-        addLabel="Ajouter un hébergement"
-        full={travel.stays.length >= stayLimit}
-      >
-        {stay ? (
-          <div className="space-y-5">
-            <Field label="Nom de l’hébergement">
-              <Input
-                maxLength={shortTextLimit}
-                value={stay.name}
-                onChange={(e) => changeStay({ name: e.target.value })}
+        <ListAndForm
+          title="Les lieux"
+          icon={MapPin}
+          items={travel.places}
+          selected={placeId}
+          onSelect={setPlaceId}
+          label={(p) => guestText(p.name, "fr") || guestText(p.name, "en")}
+          detail={() => null}
+          onAdd={addPlace}
+          addLabel="Ajouter un lieu"
+          full={travel.places.length >= placeLimit}
+        >
+          {place ? (
+            <div className="space-y-5">
+              <Field label="Nom du lieu">
+                <Input
+                  dir={direction}
+                  maxLength={shortTextLimit}
+                  value={place.name[locale] ?? ""}
+                  onChange={(e) =>
+                    changePlace({ name: { ...place.name, [locale]: e.target.value } })
+                  }
+                />
+              </Field>
+              <Field label="Adresse (ajoute un lien d’itinéraire)">
+                <Input
+                  maxLength={shortTextLimit}
+                  value={place.address}
+                  onChange={(e) => changePlace({ address: e.target.value })}
+                />
+              </Field>
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field label="Horaires">
+                  <Input
+                    dir={direction}
+                    maxLength={shortTextLimit}
+                    placeholder="Cérémonie à 16h30, portes ouvertes à 16h"
+                    value={place.schedule[locale] ?? ""}
+                    onChange={(e) =>
+                      changePlace({ schedule: { ...place.schedule, [locale]: e.target.value } })
+                    }
+                  />
+                </Field>
+                <Field label="Parking">
+                  <Input
+                    dir={direction}
+                    maxLength={shortTextLimit}
+                    placeholder="Parking gratuit de 80 places devant l’entrée"
+                    value={place.parking[locale] ?? ""}
+                    onChange={(e) =>
+                      changePlace({ parking: { ...place.parking, [locale]: e.target.value } })
+                    }
+                  />
+                </Field>
+              </div>
+              <div className="grid gap-2 text-sm">
+                <span>Texte libre</span>
+                <RichTextEditor
+                  key={`place:${place.id}:${locale}`}
+                  label="Texte libre du lieu"
+                  dir={direction}
+                  limit={pageTextLimit}
+                  value={place.notes[locale] ?? ""}
+                  onChange={(value) => changePlace({ notes: { ...place.notes, [locale]: value } })}
+                />
+              </div>
+              <PhotoField
+                label="Photo du lieu"
+                url={pictures.urls[place.image] ?? artUrl(place.image)}
+                busy={pictures.busy}
+                onImport={async (file) => {
+                  const path = await pictures.importPicture(file);
+                  if (path) changePlace({ image: path });
+                }}
+                onRemove={() => changePlace({ image: "" })}
               />
-            </Field>
-            <div className="grid gap-2 text-sm">
-              <span>Standing</span>
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Standing">
-                <button
-                  type="button"
-                  className="standing-choice"
-                  aria-pressed={stay.standing === ""}
-                  onClick={() => changeStay({ standing: "" })}
-                >
-                  Non précisé
-                </button>
-                {standings.map((level) => {
-                  const Icon = standingMarks[level].icon;
-                  return (
-                    <button
-                      key={level}
-                      type="button"
-                      className="standing-choice"
-                      data-standing={level}
-                      aria-pressed={stay.standing === level}
-                      onClick={() => changeStay({ standing: level })}
-                    >
-                      <Icon className="size-4" aria-hidden="true" />
-                      {standingMarks[level].label}
-                    </button>
-                  );
-                })}
+              <div className="flex justify-end">
+                <Button type="button" variant="ghost" onClick={removePlace}>
+                  <Trash2 />
+                  Supprimer ce lieu
+                </Button>
               </div>
             </div>
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Field label="Prix indicatif de la nuit">
-                <Input
-                  maxLength={60}
-                  placeholder="120 €"
-                  value={stay.price}
-                  onChange={(e) => changeStay({ price: e.target.value })}
-                />
-              </Field>
-              <Field label="Nombre d’hébergements disponibles">
-                <Input
-                  maxLength={60}
-                  placeholder="12"
-                  value={stay.rooms}
-                  onChange={(e) => changeStay({ rooms: e.target.value })}
-                />
-              </Field>
-            </div>
-            <Field label="Site web">
-              <Input
-                type="url"
-                maxLength={300}
-                placeholder="https://"
-                aria-invalid={!validWebsite(stay.website.trim())}
-                value={stay.website}
-                onChange={(e) => changeStay({ website: e.target.value })}
-              />
-            </Field>
-            <Field label="Adresse (ajoute un lien d’itinéraire)">
-              <Input
-                maxLength={shortTextLimit}
-                value={stay.address}
-                onChange={(e) => changeStay({ address: e.target.value })}
-              />
-            </Field>
-            <div className="grid gap-2 text-sm">
-              <span>Texte libre</span>
-              <RichTextEditor
-                key={`stay:${stay.id}:${locale}`}
-                label="Texte libre de l’hébergement"
-                dir={direction}
-                limit={pageTextLimit}
-                value={stay.notes[locale] ?? ""}
-                onChange={(value) => changeStay({ notes: { ...stay.notes, [locale]: value } })}
-              />
-            </div>
-            <PhotoField
-              label="Photo de l’hébergement"
-              url={pictures.urls[stay.image] ?? artUrl(stay.image)}
-              busy={pictures.busy}
-              onImport={async (file) => {
-                const path = await pictures.importPicture(file);
-                if (path) changeStay({ image: path });
-              }}
-              onRemove={() => changeStay({ image: "" })}
-            />
-            <div className="flex justify-end">
-              <Button type="button" variant="ghost" onClick={removeStay}>
-                <Trash2 />
-                Supprimer cet hébergement
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Choisissez un hébergement, ou ajoutez-en un.
-          </p>
-        )}
-      </ListAndForm>
+          ) : (
+            <p className="text-sm text-muted-foreground">Choisissez un lieu, ou ajoutez-en un.</p>
+          )}
+        </ListAndForm>
 
+        <ListAndForm
+          title="Les hébergements"
+          icon={BedDouble}
+          items={travel.stays}
+          selected={stayId}
+          onSelect={setStayId}
+          label={(s) => s.name}
+          detail={(s) => (s.standing ? <StandingBadge standing={s.standing} /> : null)}
+          onAdd={addStay}
+          addLabel="Ajouter un hébergement"
+          full={travel.stays.length >= stayLimit}
+        >
+          {stay ? (
+            <div className="space-y-5">
+              <Field label="Nom de l’hébergement">
+                <Input
+                  maxLength={shortTextLimit}
+                  value={stay.name}
+                  onChange={(e) => changeStay({ name: e.target.value })}
+                />
+              </Field>
+              <div className="grid gap-2 text-sm">
+                <span>Standing</span>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Standing">
+                  <button
+                    type="button"
+                    className="standing-choice"
+                    aria-pressed={stay.standing === ""}
+                    onClick={() => changeStay({ standing: "" })}
+                  >
+                    Non précisé
+                  </button>
+                  {standings.map((level) => {
+                    const Icon = standingMarks[level].icon;
+                    return (
+                      <button
+                        key={level}
+                        type="button"
+                        className="standing-choice"
+                        data-standing={level}
+                        aria-pressed={stay.standing === level}
+                        onClick={() => changeStay({ standing: level })}
+                      >
+                        <Icon className="size-4" aria-hidden="true" />
+                        {standingMarks[level].label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field label="Prix indicatif de la nuit">
+                  <Input
+                    maxLength={60}
+                    placeholder="120 €"
+                    value={stay.price}
+                    onChange={(e) => changeStay({ price: e.target.value })}
+                  />
+                </Field>
+                <Field label="Nombre d’hébergements disponibles">
+                  <Input
+                    maxLength={60}
+                    placeholder="12"
+                    value={stay.rooms}
+                    onChange={(e) => changeStay({ rooms: e.target.value })}
+                  />
+                </Field>
+              </div>
+              <Field label="Site web">
+                <Input
+                  type="url"
+                  maxLength={300}
+                  placeholder="https://"
+                  aria-invalid={!validWebsite(stay.website.trim())}
+                  value={stay.website}
+                  onChange={(e) => changeStay({ website: e.target.value })}
+                />
+              </Field>
+              <Field label="Adresse (ajoute un lien d’itinéraire)">
+                <Input
+                  maxLength={shortTextLimit}
+                  value={stay.address}
+                  onChange={(e) => changeStay({ address: e.target.value })}
+                />
+              </Field>
+              <div className="grid gap-2 text-sm">
+                <span>Texte libre</span>
+                <RichTextEditor
+                  key={`stay:${stay.id}:${locale}`}
+                  label="Texte libre de l’hébergement"
+                  dir={direction}
+                  limit={pageTextLimit}
+                  value={stay.notes[locale] ?? ""}
+                  onChange={(value) => changeStay({ notes: { ...stay.notes, [locale]: value } })}
+                />
+              </div>
+              <PhotoField
+                label="Photo de l’hébergement"
+                url={pictures.urls[stay.image] ?? artUrl(stay.image)}
+                busy={pictures.busy}
+                onImport={async (file) => {
+                  const path = await pictures.importPicture(file);
+                  if (path) changeStay({ image: path });
+                }}
+                onRemove={() => changeStay({ image: "" })}
+              />
+              <div className="flex justify-end">
+                <Button type="button" variant="ghost" onClick={removeStay}>
+                  <Trash2 />
+                  Supprimer cet hébergement
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Choisissez un hébergement, ou ajoutez-en un.
+            </p>
+          )}
+        </ListAndForm>
+      </div>
       {pictures.problem && (
         <p role="alert" className="mt-4 text-sm text-destructive">
           {pictures.problem}
         </p>
       )}
-      <div className="mt-8 flex flex-wrap items-center gap-4 border-t pt-6">
+      <div className="my-7 flex flex-wrap items-center gap-4">
         <Button
           type="button"
           disabled={busy || pictures.busy || !dirty || unnamed || badSite}
@@ -571,24 +592,25 @@ export function TravelManager({ data, act, busy }: Props) {
         </p>
       </div>
 
-      <h3 className="mb-4 mt-12 font-display text-2xl">Aperçu</h3>
-      <div
-        className="programme-preview"
-        dir={direction}
-        lang={locale === "ar-Latn" ? "ar" : locale}
-      >
-        <TravelSection
-          travel={{
-            saved: true,
-            intro: toSave.intro,
-            places: toSave.places.map((p) => ({ ...p, imageUrl: pictures.urls[p.image] ?? "" })),
-            stays: toSave.stays.map((s) => ({ ...s, imageUrl: pictures.urls[s.image] ?? "" })),
-          }}
-          legacy=""
-          locale={locale}
-          fallback={settings.defaultLanguage}
-        />
-      </div>
+      <Panel title="Aperçu" icon={Eye}>
+        <div
+          className="programme-preview"
+          dir={direction}
+          lang={locale === "ar-Latn" ? "ar" : locale}
+        >
+          <TravelSection
+            travel={{
+              saved: true,
+              intro: toSave.intro,
+              places: toSave.places.map((p) => ({ ...p, imageUrl: pictures.urls[p.image] ?? "" })),
+              stays: toSave.stays.map((s) => ({ ...s, imageUrl: pictures.urls[s.image] ?? "" })),
+            }}
+            legacy=""
+            locale={locale}
+            fallback={settings.defaultLanguage}
+          />
+        </div>
+      </Panel>
     </section>
   );
 }
@@ -607,111 +629,113 @@ export function DressCodeManager({ data, act, busy }: Props) {
   const shown = toSave.images.map((image) => ({ image, url: pictures.urls[image] ?? "" }));
 
   return (
-    <section className="max-w-4xl">
-      <h2 className="font-display text-3xl">Dress code</h2>
-      <p className="mt-3 text-sm text-muted-foreground">
-        Le texte s’affiche en haut de la page des invités, les illustrations en dessous.
-      </p>
-      <div className="mt-6 grid max-w-xs gap-2 text-sm">
-        <span>Langue du texte</span>
-        <Choice
-          label="Langue du texte"
-          value={locale}
-          onChange={(v) => setLocale(v as WeddingLocale)}
-          options={languages}
-        />
-      </div>
-      <div className="mt-6 grid gap-2 text-sm">
-        <span>Texte</span>
-        <RichTextEditor
-          key={locale}
-          label="Texte du dress code"
-          dir={direction}
-          limit={pageTextLimit}
-          value={page.body[locale] ?? ""}
-          onChange={(value) => setPage((p) => ({ ...p, body: { ...p.body, [locale]: value } }))}
-        />
-        <span className="text-xs text-muted-foreground">
-          Une langue laissée vide reprend le français.
-        </span>
-      </div>
-
-      <div className="mt-8 grid gap-3 text-sm">
-        <span>Illustrations</span>
-        <ul className="flex flex-wrap gap-3">
-          {shown.map((image) => (
-            <li key={image.image} className="relative">
-              <img
-                src={dressImageUrl(image)}
-                alt=""
-                className="h-28 w-48 rounded border bg-[var(--invitation-paper)] object-contain"
-              />
-              <Button
-                type="button"
-                size="icon"
-                variant="secondary"
-                className="absolute end-1 top-1 size-8"
-                aria-label="Retirer cette illustration"
-                onClick={() =>
-                  setPage((p) => ({ ...p, images: p.images.filter((x) => x !== image.image) }))
-                }
-              >
-                <X />
-              </Button>
-            </li>
-          ))}
-        </ul>
-        {!shown.length && <p className="text-muted-foreground">Aucune illustration.</p>}
-        <div className="flex flex-wrap gap-3">
-          <input
-            ref={picker}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="sr-only"
-            aria-label="Importer une illustration"
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              const path = await pictures.importPicture(file);
-              if (path) setPage((p) => ({ ...p, images: [...p.images, path] }));
-            }}
+    <section className="max-w-5xl">
+      <PageHead
+        title="Dress code"
+        note="Le texte s’affiche en haut de la page des invités, les illustrations en dessous."
+      >
+        <div className="w-52">
+          <Choice
+            label="Langue du texte"
+            value={locale}
+            onChange={(v) => setLocale(v as WeddingLocale)}
+            options={languages}
           />
-          <Button
-            type="button"
-            variant="outline"
-            disabled={pictures.busy || page.images.length >= dressImageLimit}
-            onClick={() => picker.current?.click()}
-          >
-            <ImagePlus />
-            {pictures.busy ? "Import en cours…" : "Importer une illustration"}
-          </Button>
-          {!page.images.includes("art:dresscode") && (
+        </div>
+      </PageHead>
+      <Panel title="Texte et illustrations" icon={Shirt}>
+        <div className="grid gap-2 text-sm">
+          <span>Texte</span>
+          <RichTextEditor
+            key={locale}
+            label="Texte du dress code"
+            dir={direction}
+            limit={pageTextLimit}
+            value={page.body[locale] ?? ""}
+            onChange={(value) => setPage((p) => ({ ...p, body: { ...p.body, [locale]: value } }))}
+          />
+          <span className="text-xs text-muted-foreground">
+            Une langue laissée vide reprend le français.
+          </span>
+        </div>
+
+        <div className="mt-8 grid gap-3 text-sm">
+          <span>Illustrations</span>
+          <ul className="flex flex-wrap gap-3">
+            {shown.map((image) => (
+              <li key={image.image} className="relative">
+                <img
+                  src={dressImageUrl(image)}
+                  alt=""
+                  className="h-28 w-48 rounded border bg-[var(--invitation-paper)] object-contain"
+                />
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="secondary"
+                  className="absolute end-1 top-1 size-8"
+                  aria-label="Retirer cette illustration"
+                  onClick={() =>
+                    setPage((p) => ({ ...p, images: p.images.filter((x) => x !== image.image) }))
+                  }
+                >
+                  <X />
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {!shown.length && <p className="text-muted-foreground">Aucune illustration.</p>}
+          <div className="flex flex-wrap gap-3">
+            <input
+              ref={picker}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="sr-only"
+              aria-label="Importer une illustration"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                const path = await pictures.importPicture(file);
+                if (path) setPage((p) => ({ ...p, images: [...p.images, path] }));
+              }}
+            />
             <Button
               type="button"
-              variant="ghost"
-              onClick={() => setPage((p) => ({ ...p, images: ["art:dresscode", ...p.images] }))}
+              variant="outline"
+              disabled={pictures.busy || page.images.length >= dressImageLimit}
+              onClick={() => picker.current?.click()}
             >
-              <RotateCcw />
-              Remettre l’illustration d’origine
+              <ImagePlus />
+              {pictures.busy ? "Import en cours…" : "Importer une illustration"}
             </Button>
+            {!page.images.includes("art:dresscode") && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setPage((p) => ({ ...p, images: ["art:dresscode", ...p.images] }))}
+              >
+                <RotateCcw />
+                Remettre l’illustration d’origine
+              </Button>
+            )}
+          </div>
+          {pictures.problem && (
+            <p role="alert" className="text-destructive">
+              {pictures.problem}
+            </p>
           )}
         </div>
-        {pictures.problem && (
-          <p role="alert" className="text-destructive">
-            {pictures.problem}
-          </p>
-        )}
-      </div>
 
-      <label className="mt-8 flex items-center gap-3 text-sm">
-        <Checkbox
-          checked={page.published}
-          onCheckedChange={(v) => setPage((p) => ({ ...p, published: v === true }))}
-        />
-        Afficher la page « Dress code » aux invités
-      </label>
+        <label className="mt-8 flex items-center gap-3 text-sm">
+          <Checkbox
+            checked={page.published}
+            onCheckedChange={(v) => setPage((p) => ({ ...p, published: v === true }))}
+          />
+          Afficher la page « Dress code » aux invités
+        </label>
+      </Panel>
 
-      <div className="mt-8 flex flex-wrap items-center gap-4 border-t pt-6">
+      <div className="my-7 flex flex-wrap items-center gap-4">
         <Button
           type="button"
           disabled={busy || pictures.busy || !dirty}
@@ -727,19 +751,20 @@ export function DressCodeManager({ data, act, busy }: Props) {
         </p>
       </div>
 
-      <h3 className="mb-4 mt-12 font-display text-2xl">Aperçu</h3>
-      <div
-        className="programme-preview"
-        dir={direction}
-        lang={locale === "ar-Latn" ? "ar" : locale}
-      >
-        <DressCodeSection
-          dressCode={{ body: toSave.body, images: shown }}
-          locale={locale}
-          fallback={settings.defaultLanguage}
-          headingLevel="h3"
-        />
-      </div>
+      <Panel title="Aperçu" icon={Eye}>
+        <div
+          className="programme-preview"
+          dir={direction}
+          lang={locale === "ar-Latn" ? "ar" : locale}
+        >
+          <DressCodeSection
+            dressCode={{ body: toSave.body, images: shown }}
+            locale={locale}
+            fallback={settings.defaultLanguage}
+            headingLevel="h3"
+          />
+        </div>
+      </Panel>
     </section>
   );
 }

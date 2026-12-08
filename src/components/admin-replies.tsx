@@ -1,16 +1,37 @@
 import { useState } from "react";
-import { Send } from "lucide-react";
+import {
+  CalendarDays,
+  ClipboardList,
+  History,
+  Music,
+  Send,
+  Users,
+  UtensilsCrossed,
+  Wheat,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Choice } from "./wedding-fields";
 import { MessageManager } from "./admin-messages";
 import { ReplyStats } from "./admin-stats";
+import { Badge, PageHead, Panel } from "./admin-panel";
 import { groupState, guestText, missingReplies } from "@/lib/wedding-rules";
 import { readSettings } from "@/lib/wedding-settings";
 import { readProgramme } from "@/lib/programme";
 import type { ManagementData } from "@/lib/wedding.functions";
 
 const stateLabels = { complete: "Complet", partial: "Partiel", outstanding: "Sans réponse" };
+const stateTones = { complete: "done", partial: "partial", outstanding: "waiting" } as const;
+
+/**
+ * A dish as the list shows it: its name, then the rest of its menu line. The
+ * name is what stands before the first line break or the first comma.
+ */
+export function dishLines(meal: string): [string, string] {
+  const cut = /\n|,/.exec(meal);
+  if (!cut) return [meal.trim(), ""];
+  return [meal.slice(0, cut.index).trim(), meal.slice(cut.index + 1).trim()];
+}
 
 /** Guests who count: named guests, plus additional places that were registered. */
 function activeGuests(data: ManagementData) {
@@ -43,8 +64,14 @@ export function ReplyDashboard({
     const responses = data.responses.filter((r) => r.group_id === g.id);
     const slots = data.slots.filter((s) => s.group_id === g.id);
     const open = missingReplies(eligible, responses, slots);
-    const missing = open.unanswered.map(
-      (e) => `${guestName(e.guest_id)} (${eventName(e.event_id)})`,
+    // One entry per person: their name alone when every moment is owed, else the moments owed.
+    const owed = new Map<string, string[]>();
+    for (const e of open.unanswered)
+      owed.set(e.guest_id, [...(owed.get(e.guest_id) ?? []), eventName(e.event_id)]);
+    const missing = [...owed.entries()].map(([guestId, moments]) =>
+      moments.length === eligible.filter((e) => e.guest_id === guestId).length
+        ? guestName(guestId)
+        : `${guestName(guestId)} (${moments.join(", ")})`,
     );
     if (open.openSlots) missing.push(`${open.openSlots} place(s) supplémentaire(s)`);
     // People, not replies: someone who owes two answers is one person to write to.
@@ -87,20 +114,12 @@ export function ReplyDashboard({
     const replies = data.responses.filter(
       (r) => r.event_id === event.id && invited.some((e) => e.guest_id === r.guest_id),
     );
-    const attending = replies.filter((r) => r.attending === true);
-    const meals = new Map<string, number>();
-    for (const r of attending) {
-      const meal = r.meal || "Non précisé";
-      meals.set(meal, (meals.get(meal) ?? 0) + 1);
-    }
     return {
       id: event.id,
       name: guestText(event.name, "fr"),
       invited: invited.length,
-      attending: attending.length,
+      attending: replies.filter((r) => r.attending === true).length,
       absent: replies.filter((r) => r.attending === false).length,
-      meals: [...meals.entries()].sort((a, b) => b[1] - a[1]),
-      dietary: attending.filter((r) => r.dietary),
     };
   });
 
@@ -119,144 +138,205 @@ export function ReplyDashboard({
     (a, b) => b.count - a.count || a.title.localeCompare(b.title),
   );
 
+  // What each person answered, moment by moment, on one line; their needs are said once.
+  const people = (responses: (typeof groups)[number]["responses"]) => {
+    const byGuest = new Map<string, typeof responses>();
+    for (const r of responses) byGuest.set(r.guest_id, [...(byGuest.get(r.guest_id) ?? []), r]);
+    return [...byGuest.entries()].map(([guestId, replies]) => ({
+      id: guestId,
+      name: guestName(guestId),
+      coming: replies.filter((r) => r.attending).map((r) => eventName(r.event_id)),
+      absent: replies.filter((r) => !r.attending).map((r) => eventName(r.event_id)),
+      dishes: [
+        ...new Set(
+          replies
+            .filter((r) => r.attending && r.meal && !noDish.has(r.event_id))
+            .map((r) => r.meal),
+        ),
+      ],
+      needs: [...new Set(replies.map((r) => r.dietary).filter(Boolean))],
+    }));
+  };
+  const needs = people(
+    data.responses.filter(
+      (r) => r.attending === true && !!r.dietary && guests.some((g) => g.id === r.guest_id),
+    ),
+  );
+
   return (
     <section>
-      <div className="mb-8 flex flex-wrap justify-between gap-4">
-        <h2 className="font-display text-3xl">Les réponses</h2>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="w-52">
-            <Choice
-              label="Filtrer les réponses"
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { value: "all", label: "Tous les groupes" },
-                ...Object.entries(stateLabels).map(([value, label]) => ({ value, label })),
-              ]}
-            />
-          </div>
-          <Button variant="outline" disabled={!toChase.length} onClick={() => setChasing(true)}>
-            <Send />
-            Relancer {peopleToChase} personne(s)
-          </Button>
+      <PageHead title="Les réponses">
+        <div className="w-52">
+          <Choice
+            label="Filtrer les réponses"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: "all", label: "Tous les groupes" },
+              ...Object.entries(stateLabels).map(([value, label]) => ({ value, label })),
+            ]}
+          />
         </div>
-      </div>
+        <Button variant="outline" disabled={!toChase.length} onClick={() => setChasing(true)}>
+          <Send />
+          Relancer {peopleToChase} personne(s)
+        </Button>
+      </PageHead>
       <ReplyStats data={data} />
-      <h3 className="mb-4 font-display text-2xl">Par groupe</h3>
-      <div className="mb-8 grid grid-cols-3 gap-4 border-b pb-7">
-        {Object.entries(stateLabels).map(([key, label]) => (
-          <div key={key}>
-            <p className="font-display text-4xl">{groups.filter((g) => g.status === key).length}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{label}</p>
-          </div>
-        ))}
-      </div>
-      <div className="mb-10 grid gap-8 md:grid-cols-2">
-        {events.map((event) => (
-          <article key={event.id} className="border-b pb-7">
-            <h3 className="font-display text-2xl">{event.name}</h3>
-            <p className="mt-2 text-sm">
-              {event.attending} présent(s) · {event.absent} absent(s) ·{" "}
-              {event.invited - event.attending - event.absent} sans réponse · {event.invited}{" "}
-              invité(s)
-            </p>
-            {!!event.meals.length && (
-              <p className="mt-3 text-sm text-muted-foreground">
-                Repas : {event.meals.map(([meal, count]) => `${meal} × ${count}`).join(" · ")}
-              </p>
+      <Panel title="Avancement des groupes" icon={Users}>
+        <div className="admin-figures">
+          {Object.entries(stateLabels).map(([key, label]) => (
+            <div key={key}>
+              <p className="admin-figure-value">{groups.filter((g) => g.status === key).length}</p>
+              <p className="admin-figure-label">{label}</p>
+            </div>
+          ))}
+        </div>
+      </Panel>
+      <Panel title="Présences par moment" icon={CalendarDays} flush>
+        {events.length ? (
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th scope="col">Moment</th>
+                <th scope="col">Présents</th>
+                <th scope="col">Absents</th>
+                <th scope="col">Sans réponse</th>
+                <th scope="col">Invités</th>
+              </tr>
+            </thead>
+            <tbody>
+              {events.map((event) => (
+                <tr key={event.id}>
+                  <th scope="row">{event.name}</th>
+                  <td>{event.attending}</td>
+                  <td>{event.absent}</td>
+                  <td>{event.invited - event.attending - event.absent}</td>
+                  <td>{event.invited}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="admin-empty">
+            Aucun moment du programme ne demande de réponse pour l’instant.
+          </p>
+        )}
+      </Panel>
+      {(dishes.size > 0 || unchosen > 0) && (
+        <Panel title="Choix des plats" icon={UtensilsCrossed} flush>
+          <ul className="admin-rows">
+            {[...dishes.entries()].map(([meal, count]) => {
+              const [name, detail] = dishLines(meal);
+              return (
+                <li key={meal}>
+                  <div className="admin-row-text">
+                    <p className="admin-row-name">{name}</p>
+                    {detail && <p className="admin-row-detail">{detail}</p>}
+                  </div>
+                  <span className="admin-row-count">{count}</span>
+                </li>
+              );
+            })}
+            {unchosen > 0 && (
+              <li>
+                <div className="admin-row-text">
+                  <p className="admin-row-name">Plat non précisé</p>
+                  <p className="admin-row-detail">Présents au repas, sans plat choisi.</p>
+                </div>
+                <span className="admin-row-count">{unchosen}</span>
+              </li>
             )}
-            {!!event.dietary.length && (
-              <ul className="mt-3 space-y-1 text-sm">
-                {event.dietary.map((r) => (
-                  <li key={r.id}>
-                    {guestName(r.guest_id)} : <span className="text-destructive">{r.dietary}</span>
+          </ul>
+        </Panel>
+      )}
+      {!!needs.length && (
+        <Panel title="Besoins alimentaires" icon={Wheat} flush>
+          <ul className="admin-rows">
+            {needs.map((person) => (
+              <li key={person.id}>
+                <div className="admin-row-text">
+                  <p className="admin-row-name">{person.name}</p>
+                </div>
+                <span className="text-sm text-destructive">{person.needs.join(" · ")}</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+      <Panel title="Détail des réponses" icon={ClipboardList} flush>
+        {!shown.length && <p className="admin-empty">Aucun groupe dans cette sélection.</p>}
+        {shown.map((g) => (
+          <div key={g.id} className="reply-group">
+            <div className="reply-group-head">
+              <p className="reply-group-name">{g.display_name}</p>
+              <div className="reply-group-side">
+                <Badge tone={stateTones[g.status]}>{stateLabels[g.status]}</Badge>
+                <Button variant="outline" onClick={() => preview(g.id)}>
+                  Répondre pour ce groupe
+                </Button>
+              </div>
+            </div>
+            {!!g.responses.length && (
+              <ul className="reply-group-people">
+                {people(g.responses).map((person) => (
+                  <li key={person.id}>
+                    {[
+                      person.name,
+                      person.coming.length ? `Présent : ${person.coming.join(", ")}` : "",
+                      person.absent.length ? `Absent : ${person.absent.join(", ")}` : "",
+                      ...person.dishes.map((meal) => dishLines(meal)[0]),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    {person.needs.map((need) => (
+                      <span key={need} className="ms-3 text-destructive">
+                        {need}
+                      </span>
+                    ))}
                   </li>
                 ))}
               </ul>
             )}
-          </article>
-        ))}
-      </div>
-      {(dishes.size > 0 || unchosen > 0) && (
-        <>
-          <h3 className="mb-4 font-display text-2xl">Choix des plats</h3>
-          <div className="mb-10 grid grid-cols-2 gap-x-4 gap-y-6 border-b pb-7 sm:grid-cols-4">
-            {[...dishes.entries()].map(([meal, count]) => (
-              <div key={meal}>
-                <p className="font-display text-4xl">{count}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{meal}</p>
-              </div>
-            ))}
-            {unchosen > 0 && (
-              <div>
-                <p className="font-display text-4xl">{unchosen}</p>
-                <p className="mt-1 text-sm text-muted-foreground">Plat non précisé</p>
-              </div>
+            {g.note && (
+              <blockquote className="mt-3 border-l-2 border-stationery-gold pl-4 text-sm italic">
+                <span className="not-italic text-muted-foreground">Message aux mariés : </span>
+                {g.note}
+              </blockquote>
+            )}
+            {!!g.missing.length && (
+              <p className="reply-group-more">Manque : {g.missing.join(", ")}</p>
             )}
           </div>
-        </>
-      )}
-      {shown.map((g) => (
-        <div key={g.id} className="border-b py-5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <p>{g.display_name}</p>
-            <div className="flex items-center gap-3">
-              <span className="text-xs text-muted-foreground">{stateLabels[g.status]}</span>
-              <Button variant="outline" onClick={() => preview(g.id)}>
-                Répondre pour ce groupe
-              </Button>
-            </div>
-          </div>
-          <ul className="mt-4 space-y-2 text-sm">
-            {g.responses.map((r) => (
-              <li key={r.id}>
-                {guestName(r.guest_id)} · {eventName(r.event_id)} ·{" "}
-                {r.attending ? "Présent" : "Absent"}
-                {r.meal ? ` · ${r.meal}` : ""}
-                {r.dietary && <span className="ml-3 text-destructive">{r.dietary}</span>}
-              </li>
-            ))}
-          </ul>
-          {g.note && (
-            <blockquote className="mt-3 border-l-2 border-stationery-gold pl-4 text-sm italic">
-              <span className="not-italic text-muted-foreground">Message aux mariés : </span>
-              {g.note}
-            </blockquote>
-          )}
-          {!!g.missing.length && (
-            <p className="mt-3 text-sm text-muted-foreground">Manque : {g.missing.join(", ")}</p>
-          )}
-        </div>
-      ))}
-      <h3 className="mb-4 mt-12 font-display text-2xl">Chansons promises</h3>
-      {!ranked.length && (
-        <p className="text-sm text-muted-foreground">Aucune chanson pour le moment.</p>
-      )}
-      <ol className="divide-y">
-        {ranked.map((song) => (
-          <li
-            key={`${song.title}-${song.artist}-${song.url}`}
-            className="flex justify-between gap-4 py-3 text-sm"
-          >
-            <span>
-              {song.url ? (
-                <a
-                  href={song.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline underline-offset-4"
-                >
-                  {song.title}
-                </a>
-              ) : (
-                song.title
-              )}
-              {song.artist ? ` · ${song.artist}` : ""}
-            </span>
-            <span className="text-muted-foreground">× {song.count}</span>
-          </li>
         ))}
-      </ol>
+      </Panel>
+      <Panel title="Chansons promises" icon={Music} flush>
+        {!ranked.length && <p className="admin-empty">Aucune chanson pour le moment.</p>}
+        <ol className="admin-rows">
+          {ranked.map((song) => (
+            <li key={`${song.title}-${song.artist}-${song.url}`}>
+              <div className="admin-row-text">
+                <p className="admin-row-name">
+                  {song.url ? (
+                    <a
+                      href={song.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline underline-offset-4"
+                    >
+                      {song.title}
+                    </a>
+                  ) : (
+                    song.title
+                  )}
+                </p>
+                {song.artist && <p className="admin-row-detail">{song.artist}</p>}
+              </div>
+              <span className="admin-row-count">{song.count}</span>
+            </li>
+          ))}
+        </ol>
+      </Panel>
       <Dialog open={chasing} onOpenChange={setChasing}>
         <DialogContent className="max-h-[90svh] max-w-4xl overflow-y-auto">
           <DialogTitle>Relance des réponses</DialogTitle>
@@ -298,6 +378,37 @@ const recordLabels: Record<string, string> = {
   wedding_photos: "Photo",
   wedding_sends: "Message",
   wedding_deliveries: "Envoi",
+};
+// What a changed column is called for the couple; one without a name here keeps its own.
+const fieldLabels: Record<string, string> = {
+  attending: "Présence",
+  meal: "Plat",
+  dietary: "Besoins alimentaires",
+  corrected_name: "Nom corrigé",
+  name: "Nom",
+  email: "E-mail",
+  whatsapp: "WhatsApp",
+  display_name: "Nom du groupe",
+  plus_one_slots: "Places supplémentaires",
+  preferred_language: "Langue",
+  sign_in_email: "Adresse de connexion",
+  recipient_slot: "Numéro d’accès",
+  revoked_at: "Révoqué le",
+  title: "Titre",
+  artist: "Artiste",
+  capacity: "Places",
+  published: "Publié",
+  state: "État",
+  status: "État",
+  caption: "Légende",
+  channel: "Canal",
+  destination: "Coordonnée",
+  consent_at: "Accord donné le",
+  opted_out: "Désinscrit",
+  subject: "Objet",
+  body: "Texte",
+  kind: "Type",
+  values: "Valeurs",
 };
 // Technical or secret columns that add nothing to the story of a change.
 const hidden = new Set([
@@ -364,8 +475,10 @@ export function AuditLog({ data }: { data: ManagementData }) {
   };
   return (
     <section>
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-        <h2 className="font-display text-3xl">Journal des modifications</h2>
+      <PageHead
+        title="Journal des modifications"
+        note="Chaque changement enregistré : qui l’a fait, quand, et les valeurs avant et après."
+      >
         <div className="w-56">
           <Choice
             label="Type de modification"
@@ -377,8 +490,9 @@ export function AuditLog({ data }: { data: ManagementData }) {
             ]}
           />
         </div>
-      </div>
-      <div className="divide-y">
+      </PageHead>
+      <Panel title="Modifications" icon={History} flush>
+        {!data.audit.length && <p className="admin-empty">Aucune modification pour le moment.</p>}
         {data.audit
           .filter((entry) => type === "all" || entry.record_type === type)
           .map((entry) => {
@@ -388,7 +502,7 @@ export function AuditLog({ data }: { data: ManagementData }) {
                 ? "suppression"
                 : "modification";
             return (
-              <article key={entry.id} className="py-5 text-sm">
+              <article key={entry.id} className="admin-entry text-sm">
                 <div className="flex flex-wrap justify-between gap-3">
                   <p>
                     <span className="font-medium">
@@ -405,17 +519,15 @@ export function AuditLog({ data }: { data: ManagementData }) {
                 <ul className="mt-2 space-y-1 text-muted-foreground">
                   {changes(entry).map((change) => (
                     <li key={change.key} className="break-all">
-                      {change.key} : {shown(change.before)} → {shown(change.after)}
+                      {fieldLabels[change.key] ?? change.key} : {shown(change.before)} →{" "}
+                      {shown(change.after)}
                     </li>
                   ))}
                 </ul>
               </article>
             );
           })}
-      </div>
-      {!data.audit.length && (
-        <p className="text-sm text-muted-foreground">Aucune modification pour le moment.</p>
-      )}
+      </Panel>
     </section>
   );
 }

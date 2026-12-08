@@ -1,7 +1,19 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarClock, Check, Eye, MessageCircle, RotateCcw, Send, X } from "lucide-react";
+import {
+  CalendarClock,
+  Check,
+  Eye,
+  History,
+  MessageCircle,
+  PenLine,
+  RotateCcw,
+  Send,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { PageHead, Panel } from "./admin-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -52,6 +64,27 @@ const pageNames: { value: LinkPage; label: string }[] = [
 const channelNames: Record<string, string> = { email: "E-mail", whatsapp: "WhatsApp" };
 const when = (instant: string) =>
   new Date(instant).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
+
+/** The composer stands in a frame on its page, and bare inside a dialog that already names it. */
+function Frame({
+  framed,
+  title,
+  icon,
+  children,
+}: {
+  framed: boolean;
+  title: string;
+  icon: LucideIcon;
+  children: ReactNode;
+}) {
+  return framed ? (
+    <Panel title={title} icon={icon}>
+      {children}
+    </Panel>
+  ) : (
+    <>{children}</>
+  );
+}
 
 /**
  * Composes a message, shows the exact recipients and text before anything
@@ -236,159 +269,169 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
     }
   }
 
+  // How a message would leave right now, said before anything is written.
+  const status = `${
+    live
+      ? `Envoi réel des e-mails activé, depuis ${settings.senderEmail}`
+      : "Simulation uniquement : l’envoi réel des e-mails n’est pas activé"
+  } · ${
+    whatsappAuto
+      ? `WhatsApp : envoi automatique avec le modèle ${settings.whatsappTemplate}`
+      : "WhatsApp : à la main, message pré-rempli"
+  }`;
+
   return (
     <section>
-      <h2 className="font-display text-3xl">Messages et suivi</h2>
-      <p className="mt-3 text-sm text-muted-foreground">
-        {live
-          ? `Envoi réel des e-mails activé, depuis ${settings.senderEmail}`
-          : "Simulation uniquement : l’envoi réel des e-mails n’est pas activé"}{" "}
-        ·{" "}
-        {whatsappAuto
-          ? `WhatsApp : envoi automatique avec le modèle ${settings.whatsappTemplate}`
-          : "WhatsApp : à la main, message pré-rempli"}
-      </p>
-      <form onSubmit={submit} className="mt-8 grid gap-8 lg:grid-cols-[260px_1fr]">
-        <div>
-          <Choice
-            label="Type de message"
-            value={kind}
-            onChange={(v) => setKind(v as MessageKind)}
-            options={[
-              { value: "announcement", label: "Annonce" },
-              { value: "invitation", label: "Invitation" },
-              { value: "reminder", label: "Rappel RSVP" },
-              { value: "seating", label: "Placement du jour J" },
-            ]}
-          />
-          <div className="mt-4">
-            {kind === "announcement" ? (
-              <Choice
-                label="Le lien du message ouvre"
-                value={chosenPage}
-                onChange={(v) => setChosenPage(v as LinkPage)}
-                options={pageNames}
-              />
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                Le lien du message ouvre : {pageNames.find((p) => p.value === page)?.label}.
+      {preset ? (
+        <p className="mb-6 text-sm text-muted-foreground">{status}</p>
+      ) : (
+        <PageHead title="Messages" note={status} />
+      )}
+      <Frame framed={!preset} title="Écrire un message" icon={PenLine}>
+        <form onSubmit={submit} className="grid gap-8 lg:grid-cols-[260px_1fr]">
+          <div>
+            <Choice
+              label="Type de message"
+              value={kind}
+              onChange={(v) => setKind(v as MessageKind)}
+              options={[
+                { value: "announcement", label: "Annonce" },
+                { value: "invitation", label: "Invitation" },
+                { value: "reminder", label: "Rappel RSVP" },
+                { value: "seating", label: "Placement du jour J" },
+              ]}
+            />
+            <div className="mt-4">
+              {kind === "announcement" ? (
+                <Choice
+                  label="Le lien du message ouvre"
+                  value={chosenPage}
+                  onChange={(v) => setChosenPage(v as LinkPage)}
+                  options={pageNames}
+                />
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Le lien du message ouvre : {pageNames.find((p) => p.value === page)?.label}.
+                </p>
+              )}
+            </div>
+            <Button
+              type="button"
+              variant="link"
+              className="my-3 px-0"
+              onClick={() => setGroups(data.groups.map((g) => g.id))}
+            >
+              Sélectionner tous les groupes
+            </Button>
+            {languages.length > 1 && (
+              <p className="mb-3 text-xs text-muted-foreground">
+                Le message part tel qu’il est écrit. Pour écrire dans chaque langue, choisissez :{" "}
+                {languages.map((language) => (
+                  <Button
+                    key={language}
+                    type="button"
+                    variant="link"
+                    className="h-auto px-1 py-0 text-xs"
+                    onClick={() =>
+                      setGroups(
+                        data.groups
+                          .filter((g) => g.preferred_language === language)
+                          .map((g) => g.id),
+                      )
+                    }
+                  >
+                    groupes en {languageNames[language] ?? language}
+                  </Button>
+                ))}
               </p>
             )}
-          </div>
-          <Button
-            type="button"
-            variant="link"
-            className="my-3 px-0"
-            onClick={() => setGroups(data.groups.map((g) => g.id))}
-          >
-            Sélectionner tous les groupes
-          </Button>
-          {languages.length > 1 && (
-            <p className="mb-3 text-xs text-muted-foreground">
-              Le message part tel qu’il est écrit. Pour écrire dans chaque langue, choisissez :{" "}
-              {languages.map((language) => (
-                <Button
-                  key={language}
-                  type="button"
-                  variant="link"
-                  className="h-auto px-1 py-0 text-xs"
-                  onClick={() =>
-                    setGroups(
-                      data.groups.filter((g) => g.preferred_language === language).map((g) => g.id),
-                    )
-                  }
-                >
-                  groupes en {languageNames[language] ?? language}
-                </Button>
+            <div className="space-y-4">
+              {data.groups.map((g) => (
+                <label key={g.id} className="flex items-start gap-3 text-sm">
+                  <Checkbox
+                    checked={groups.includes(g.id)}
+                    onCheckedChange={(v) =>
+                      setGroups((old) => (v ? [...old, g.id] : old.filter((id) => id !== g.id)))
+                    }
+                  />
+                  {g.display_name}
+                </label>
               ))}
-            </p>
-          )}
-          <div className="space-y-4">
-            {data.groups.map((g) => (
-              <label key={g.id} className="flex items-start gap-3 text-sm">
-                <Checkbox
-                  checked={groups.includes(g.id)}
-                  onCheckedChange={(v) =>
-                    setGroups((old) => (v ? [...old, g.id] : old.filter((id) => id !== g.id)))
-                  }
-                />
-                {g.display_name}
-              </label>
-            ))}
+            </div>
           </div>
-        </div>
-        <div className="space-y-5">
-          <Field label="Objet">
-            <Input value={subject} onChange={(e) => setSubject(e.target.value)} required />
-          </Field>
-          <Field label="Message exact">
-            <Textarea
-              className="min-h-40"
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              required
+          <div className="space-y-5">
+            <Field label="Objet">
+              <Input value={subject} onChange={(e) => setSubject(e.target.value)} required />
+            </Field>
+            <Field label="Message exact">
+              <Textarea
+                className="min-h-40"
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                required
+              />
+            </Field>
+            {kind === "reminder" && (
+              <p className="text-xs text-muted-foreground">
+                Un rappel est écrit à chaque personne dont la réponse manque, à l’adresse ou au
+                numéro qu’elle a donné. Sans coordonnées pour elle, c’est le premier destinataire de
+                son groupe qui est prévenu, avec le nom des personnes concernées. Le message précise
+                à chacun ce qui manque.
+              </p>
+            )}
+            {whatsappAuto && channels.includes("whatsapp") && (
+              <p className="text-xs text-muted-foreground">
+                Sur WhatsApp, le texte part sur une seule ligne, dans le modèle approuvé, suivi du
+                lien vers le site ; au-delà de 700 caractères il est coupé.
+              </p>
+            )}
+            <div className="flex gap-6">
+              {(["email", "whatsapp"] as const).map((c) => (
+                <label key={c} className="flex items-center gap-3 text-sm">
+                  <Checkbox
+                    checked={channels.includes(c)}
+                    onCheckedChange={(v) =>
+                      setChannels((old) => (v ? [...old, c] : old.filter((x) => x !== c)))
+                    }
+                  />
+                  {c === "email" ? "E-mail" : "WhatsApp"}
+                </label>
+              ))}
+            </div>
+            <Button disabled={busy || !groups.length || !channels.length}>
+              <Eye />
+              Voir les destinataires et le message
+            </Button>
+          </div>
+        </form>
+        {progress && (
+          <div className="mt-6" role="status">
+            <p className="text-sm">
+              Envoi en cours : {progress.done} / {progress.total}. Gardez cette page ouverte.
+            </p>
+            <progress
+              className="mt-2 w-full max-w-md"
+              value={progress.done}
+              max={progress.total || 1}
             />
-          </Field>
-          {kind === "reminder" && (
-            <p className="text-xs text-muted-foreground">
-              Un rappel est écrit à chaque personne dont la réponse manque, à l’adresse ou au numéro
-              qu’elle a donné. Sans coordonnées pour elle, c’est le premier destinataire de son
-              groupe qui est prévenu, avec le nom des personnes concernées. Le message précise à
-              chacun ce qui manque.
-            </p>
-          )}
-          {whatsappAuto && channels.includes("whatsapp") && (
-            <p className="text-xs text-muted-foreground">
-              Sur WhatsApp, le texte part sur une seule ligne, dans le modèle approuvé, suivi du
-              lien vers le site ; au-delà de 700 caractères il est coupé.
-            </p>
-          )}
-          <div className="flex gap-6">
-            {(["email", "whatsapp"] as const).map((c) => (
-              <label key={c} className="flex items-center gap-3 text-sm">
-                <Checkbox
-                  checked={channels.includes(c)}
-                  onCheckedChange={(v) =>
-                    setChannels((old) => (v ? [...old, c] : old.filter((x) => x !== c)))
-                  }
-                />
-                {c === "email" ? "E-mail" : "WhatsApp"}
-              </label>
-            ))}
           </div>
-          <Button disabled={busy || !groups.length || !channels.length}>
-            <Eye />
-            Voir les destinataires et le message
-          </Button>
-        </div>
-      </form>
-      {progress && (
-        <div className="mt-6" role="status">
-          <p className="text-sm">
-            Envoi en cours : {progress.done} / {progress.total}. Gardez cette page ouverte.
+        )}
+        {message && !progress && (
+          <p role="status" className="mt-6 border-l-2 border-stationery-gold pl-4 text-sm">
+            {message}
           </p>
-          <progress
-            className="mt-2 w-full max-w-md"
-            value={progress.done}
-            max={progress.total || 1}
-          />
-        </div>
-      )}
-      {message && !progress && (
-        <p role="status" className="mt-6 border-l-2 border-stationery-gold pl-4 text-sm">
-          {message}
-        </p>
-      )}
+        )}
+      </Frame>
       {!preset && (
-        <>
-          <h3 className="mb-5 mt-12 font-display text-2xl">Historique</h3>
+        <Panel title="Historique" icon={History} flush>
+          {!data.sends.length && <p className="admin-empty">Aucun message pour le moment.</p>}
           {data.sends.map((send) => {
             const rows = data.deliveries.filter((d) => d.send_id === send.id);
             const count = (status: string) => rows.filter((d) => d.status === status).length;
             // Programmed and not yet started: its recipients are worked out when the time comes.
             const pending = !send.dry_run && !!send.scheduled_at && !rows.length;
             return (
-              <div key={send.id} className="border-b py-5">
+              <div key={send.id} className="admin-entry">
                 <p className="font-medium">
                   {send.subject}{" "}
                   <span className="text-xs font-normal text-muted-foreground">
@@ -471,7 +514,7 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
               </div>
             );
           })}
-        </>
+        </Panel>
       )}
       <Dialog open={!!preview} onOpenChange={(v) => !v && setPreview(null)}>
         <DialogContent className="max-h-[85svh] max-w-2xl overflow-y-auto">

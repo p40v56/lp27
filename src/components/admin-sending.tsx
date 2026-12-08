@@ -1,6 +1,15 @@
 import { useState, type FormEvent } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { CircleCheck, CircleDashed, MailCheck, MessageCircle, Save } from "lucide-react";
+import {
+  CircleCheck,
+  CircleDashed,
+  Mail,
+  MailCheck,
+  MessageCircle,
+  Save,
+  Timer,
+} from "lucide-react";
+import { Panel } from "./admin-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -89,14 +98,16 @@ function MailSetup({ data, act, busy, refresh }: Props) {
   }
 
   return (
-    <section className="mb-14 max-w-3xl border-b pb-10" aria-labelledby="sending-setup">
-      <h2 id="sending-setup" className="font-display text-3xl">
-        Réglages Emails
-      </h2>
-      <p className="mt-3 text-sm text-muted-foreground">
-        Les e-mails partent de cette adresse, qui doit appartenir au domaine vérifié chez votre
-        service d’e-mail.
-      </p>
+    <Panel
+      title="Réglages Emails"
+      icon={Mail}
+      note={
+        <>
+          Les e-mails partent de cette adresse, qui doit appartenir au domaine vérifié chez votre
+          service d’e-mail.
+        </>
+      }
+    >
       <form onSubmit={save} className="mt-6 grid items-end gap-5 sm:grid-cols-[1fr_1fr_auto]">
         <Field label="Adresse d’expédition">
           <Input
@@ -180,7 +191,7 @@ function MailSetup({ data, act, busy, refresh }: Props) {
           </p>
         )}
       </div>
-    </section>
+    </Panel>
   );
 }
 
@@ -235,16 +246,18 @@ function WhatsAppSetup({ data, act, busy, refresh }: Props) {
   }
 
   return (
-    <section className="mb-14 max-w-3xl border-b pb-10" aria-labelledby="whatsapp-setup">
-      <h2 id="whatsapp-setup" className="font-display text-3xl">
-        Réglages WhatsApp
-      </h2>
-      <p className="mt-3 text-sm text-muted-foreground">
-        WhatsApp n’accepte, pour écrire le premier, qu’un modèle de message approuvé à l’avance. Le
-        modèle doit contenir deux variables dans son texte : {"{{1}}"} reçoit votre message,{" "}
-        {"{{2}}"} le lien vers le site. Tant que ce réglage n’est pas activé, WhatsApp reste un
-        envoi à la main.
-      </p>
+    <Panel
+      title="Réglages WhatsApp"
+      icon={MessageCircle}
+      note={
+        <>
+          WhatsApp n’accepte, pour écrire le premier, qu’un modèle de message approuvé à l’avance.
+          Le modèle doit contenir deux variables dans son texte : {"{{1}}"} reçoit votre message,{" "}
+          {"{{2}}"} le lien vers le site. Tant que ce réglage n’est pas activé, WhatsApp reste un
+          envoi à la main.
+        </>
+      }
+    >
       <div className="mt-4">
         <Proof
           done={connected}
@@ -343,7 +356,7 @@ function WhatsAppSetup({ data, act, busy, refresh }: Props) {
           </span>
         </span>
       </label>
-    </section>
+    </Panel>
   );
 }
 
@@ -372,14 +385,16 @@ function Connections({ data }: { data: ManagementData }) {
     },
   ];
   return (
-    <section className="mb-14 max-w-3xl border-b pb-10" aria-labelledby="sending-connections">
-      <h2 id="sending-connections" className="font-display text-3xl">
-        Suivi et envois programmés
-      </h2>
-      <p className="mt-3 text-sm text-muted-foreground">
-        Ces trois branchements se font en dehors de cette page. Chaque adresse est celle à donner au
-        service concerné.
-      </p>
+    <Panel
+      title="Suivi et envois programmés"
+      icon={Timer}
+      note={
+        <>
+          Ces trois branchements se font en dehors de cette page. Chaque adresse est celle à donner
+          au service concerné.
+        </>
+      }
+    >
       <ul className="mt-6 space-y-5">
         {rows.map((row) => (
           <li key={row.address}>
@@ -391,6 +406,6 @@ function Connections({ data }: { data: ManagementData }) {
           </li>
         ))}
       </ul>
-    </section>
+    </Panel>
   );
 }

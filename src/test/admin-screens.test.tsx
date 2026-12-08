@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { SettingsManager } from "@/components/admin-settings";
-import { ReplyDashboard } from "@/components/admin-replies";
+import { ReplyDashboard, dishLines } from "@/components/admin-replies";
 import { MessageManager } from "@/components/admin-messages";
 import type { ManagementData } from "@/lib/wedding.functions";
 
@@ -45,13 +45,19 @@ describe("The settings page", () => {
 
   it("groups the settings under the dishes, Spotify, then the seating plan", () => {
     const { container } = page(<SettingsManager data={data()} act={vi.fn()} busy={false} />);
-    expect([...container.querySelectorAll("legend")].map((legend) => legend.textContent)).toEqual([
+    expect(
+      [...container.querySelectorAll(".admin-panel-head h3")].map((h) => h.textContent),
+    ).toEqual([
       "Le faire-part",
       "Plats proposés aux invités",
       "Spotify",
       "Visibilité du plan de table",
+      "Liens des messages",
+      "Connexion : code par téléphone",
+      "Connexion : mon accès",
+      "Connexion : seconde vérification",
     ]);
-    const group = (name: string) => screen.getByRole("group", { name });
+    const group = (name: string) => screen.getByRole("region", { name });
     expect(within(group("Plats proposés aux invités")).getByLabelText("Plat 2")).toHaveValue(
       "Poisson",
     );
@@ -169,25 +175,94 @@ describe("The replies page", () => {
   it("counts every dish offered, between the moments and the groups", () => {
     page(<ReplyDashboard data={data} preview={vi.fn()} />);
     const title = screen.getByRole("heading", { name: "Choix des plats" });
-    const counts = [...(title.nextElementSibling?.children ?? [])].map((box) =>
-      [...box.children].map((line) => line.textContent),
-    );
+    const dishes = within(screen.getByRole("region", { name: "Choix des plats" }));
+    const counts = dishes
+      .getAllByRole("listitem")
+      .map((row) => [
+        row.querySelector(".admin-row-name")?.textContent,
+        row.querySelector(".admin-row-count")?.textContent,
+      ]);
     expect(counts).toEqual([
       // A dish written at a moment without a dish is not counted.
-      ["2", "Bœuf"],
-      ["0", "Poisson"],
-      ["0", "Végétarien"],
-      ["0", "Enfant"],
+      ["Bœuf", "2"],
+      ["Poisson", "0"],
+      ["Végétarien", "0"],
+      ["Enfant", "0"],
       // Sam comes to the meal and has not chosen yet.
-      ["1", "Plat non précisé"],
+      ["Plat non précisé", "1"],
     ]);
     // After the moments, before the list of groups.
-    const moment = screen.getByRole("heading", { name: "Repas" });
+    const moments = screen.getByRole("heading", { name: "Présences par moment" });
     const firstGroup = screen.getAllByRole("button", { name: "Répondre pour ce groupe" })[0];
-    expect(moment.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(moments.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(
       firstGroup && title.compareDocumentPosition(firstGroup) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it("frames each subject of the page, in the order the couple reads them", () => {
+    page(<ReplyDashboard data={data} preview={vi.fn()} />);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      "Avancement des groupes",
+      "Présences par moment",
+      "Choix des plats",
+      "Détail des réponses",
+      "Chansons promises",
+    ]);
+    // Groups: one complete (Sam's reply is in, his place is not), so partial; the family partial too.
+    const progress = within(screen.getByRole("region", { name: "Avancement des groupes" }));
+    expect(
+      [...progress.getAllByText(/^(Complet|Partiel|Sans réponse)$/)].map((label) => [
+        label.textContent,
+        label.previousElementSibling?.textContent,
+      ]),
+    ).toEqual([
+      ["Complet", "0"],
+      ["Partiel", "2"],
+      ["Sans réponse", "0"],
+    ]);
+    // Moments: one row each, present, absent, without reply, invited.
+    const table = within(screen.getByRole("region", { name: "Présences par moment" }));
+    expect(
+      table
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => [...row.children].map((cell) => cell.textContent)),
+    ).toEqual([
+      ["Église", "2", "0", "2", "4"],
+      ["Repas", "3", "0", "1", "4"],
+    ]);
+  });
+
+  it("tells each group's replies person by person, and names once who is still awaited", () => {
+    page(<ReplyDashboard data={data} preview={vi.fn()} />);
+    const detail = within(screen.getByRole("region", { name: "Détail des réponses" }));
+    const lines = detail.getAllByRole("listitem").map((line) => line.textContent);
+    expect(lines).toEqual([
+      // A dish written at a moment without a dish is left out here too.
+      "Camille · Présent : Église, Repas · Bœuf",
+      "Alex · Présent : Repas · Bœuf",
+      "Sam · Présent : Église, Repas",
+    ]);
+    // Alex owes one moment, Noa all of hers: Noa is named alone.
+    expect(detail.getByText("Manque : Alex (Église), Noa")).toBeInTheDocument();
+    expect(detail.getByText("Manque : 1 place(s) supplémentaire(s)")).toBeInTheDocument();
+    expect(detail.getAllByText("Partiel")).toHaveLength(2);
+  });
+
+  it("shows a dish as its name, then the rest of its menu line", () => {
+    expect(dishLines("Pavé de bœuf, grenaille à l’ail fumé, jus bordelais")).toEqual([
+      "Pavé de bœuf",
+      "grenaille à l’ail fumé, jus bordelais",
+    ]);
+    expect(dishLines("Risotto aux asperges & tuile de parmesan")).toEqual([
+      "Risotto aux asperges & tuile de parmesan",
+      "",
+    ]);
+    expect(dishLines("Bar poêlé\nRisotto d’orzo, tian")).toEqual([
+      "Bar poêlé",
+      "Risotto d’orzo, tian",
+    ]);
   });
 
   it("counts the reminder in people: those who owe a reply, and the places to confirm", () => {

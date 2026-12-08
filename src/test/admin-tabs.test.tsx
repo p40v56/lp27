@@ -2,6 +2,8 @@ import { Suspense, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AuditLog } from "@/components/admin-replies";
+import type { ManagementData } from "@/lib/wedding.functions";
 import { AdminDashboard } from "@/components/admin-dashboard";
 
 vi.stubGlobal(
@@ -126,7 +128,49 @@ describe("Administrators' tabs", () => {
         screen.queryByText("Impossible de charger ces informations."),
         `tab "${tab.textContent}"`,
       ).toBeNull();
+      if (tab.textContent === "Vue d’ensemble") continue;
+      // Every page but the first is built the same way: its title at the top, then its subjects,
+      // each in a frame named by its band.
+      const head = document.querySelector(".admin-page-head h2");
+      expect(head, `tab "${tab.textContent}"`).toBe(title);
+      const frames = [...document.querySelectorAll("main .admin-panel")];
+      expect(frames.length, `tab "${tab.textContent}"`).toBeGreaterThan(0);
+      for (const frame of frames) {
+        const band = frame.querySelector(":scope > .admin-panel-head h3");
+        expect(band?.textContent, `tab "${tab.textContent}"`).toBeTruthy();
+        expect(frame.getAttribute("aria-labelledby"), `tab "${tab.textContent}"`).toBe(band?.id);
+      }
     }
+  });
+
+  it("tells a change in the journal with the names the couple knows", async () => {
+    const data = {
+      groups: [{ id: "g1", display_name: "Famille Exemple" }],
+      guests: [{ id: "p1", name: "Camille", group_id: "g1" }],
+      recipients: [],
+      audit: [
+        {
+          id: "a1",
+          record_type: "wedding_responses",
+          record_id: "r1",
+          actor_user_id: null,
+          recorded_at: "2027-01-01T10:00:00Z",
+          old_value: { guest_id: "p1", attending: false, meal: "", version: 1 },
+          new_value: { guest_id: "p1", attending: true, meal: "Bœuf", version: 2, inconnu: 3 },
+        },
+      ],
+    } as unknown as ManagementData;
+    render(<AuditLog data={data} />);
+    const journal = within(screen.getByRole("region", { name: "Modifications" }));
+    expect(journal.getByRole("article").querySelector("p")).toHaveTextContent(
+      "Réponse · modification · Camille · Famille Exemple",
+    );
+    expect(journal.getAllByRole("listitem").map((line) => line.textContent)).toEqual([
+      "Présence : non → oui",
+      "Plat : — → Bœuf",
+      // A column without a name of its own keeps the one it has; technical ones stay out.
+      "inconnu : — → 3",
+    ]);
   });
 
   it("offers every export as an Excel workbook", async () => {
@@ -141,11 +185,16 @@ describe("Administrators' tabs", () => {
     );
     const menu = await screen.findByRole("navigation", { name: "Administration" });
     fireEvent.click(within(menu).getByRole("button", { name: "Exports" }));
-    expect(
-      (await screen.findAllByRole("heading", { level: 3 })).map((title) => title.textContent),
-    ).toEqual(["Traiteur", "Réponses invités", "Chansons", "Toutes les données"]);
-    for (const button of screen.getAllByRole("button", { name: "Télécharger" }))
-      fireEvent.click(button);
+    const files = within(await screen.findByRole("region", { name: "Fichiers Excel (.xlsx)" }));
+    const buttons = files.getAllByRole("button", { name: /^Télécharger : / });
+    // One row per file; each button says which file it downloads.
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Télécharger : Traiteur",
+      "Télécharger : Réponses invités",
+      "Télécharger : Chansons",
+      "Télécharger : Toutes les données",
+    ]);
+    for (const button of buttons) fireEvent.click(button);
     expect(
       downloads.xlsx.mock.calls.map(([name, sheets]) => [
         name,

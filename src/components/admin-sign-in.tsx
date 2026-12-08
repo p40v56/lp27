@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Save } from "lucide-react";
+import { Save, ShieldCheck, Smartphone, UserRound } from "lucide-react";
+import { Panel } from "./admin-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -103,121 +104,127 @@ export function SignInSettings({
   }
 
   return (
-    <div className="mt-12 border-t pt-10">
-      <h3 className="mb-2 font-display text-2xl">Connexion</h3>
-      <p className="mb-6 max-w-3xl text-sm text-muted-foreground">
-        Invités et administrateurs choisissent à la connexion : un code reçu par e-mail, un code
-        reçu par téléphone, ou un mot de passe.
-      </p>
-
-      <h4 className="mb-3 font-display text-xl">Code par téléphone</h4>
-      <p className="mb-4 max-w-3xl text-sm text-muted-foreground">
-        Le code part sur WhatsApp. WhatsApp ne l’accepte que dans un modèle de la catégorie «
-        Authentification », distinct du modèle des messages, avec le bouton « Copier le code ».
-        Créez-le dans le gestionnaire WhatsApp dans les mêmes langues que le modèle des messages,
-        attendez son approbation, puis indiquez son nom ici. Les codes de langue sont ceux de
-        Messages → Réglages WhatsApp. Chaque code envoyé est un message facturé par WhatsApp.
-      </p>
-      <form
-        onSubmit={saveTemplate}
-        className="grid max-w-xl items-end gap-4 sm:grid-cols-[1fr_auto]"
+    <>
+      <Panel
+        title="Connexion : code par téléphone"
+        icon={Smartphone}
+        note={
+          <>
+            Invités et administrateurs choisissent à la connexion : un code reçu par e-mail, un code
+            reçu par téléphone, ou un mot de passe. Le code par téléphone part sur WhatsApp, qui ne
+            l’accepte que dans un modèle de la catégorie « Authentification », distinct du modèle
+            des messages, avec le bouton « Copier le code ». Créez-le dans le gestionnaire WhatsApp
+            dans les mêmes langues que le modèle des messages, attendez son approbation, puis
+            indiquez son nom ici. Les codes de langue sont ceux de Messages → Réglages WhatsApp.
+            Chaque code envoyé est un message facturé par WhatsApp.
+          </>
+        }
       >
-        <Field label="Nom du modèle d’authentification approuvé">
-          <Input
-            placeholder="code_de_connexion"
-            value={template}
-            maxLength={512}
-            onChange={(e) => setTemplate(e.target.value)}
+        <form
+          onSubmit={saveTemplate}
+          className="grid max-w-xl items-end gap-4 sm:grid-cols-[1fr_auto]"
+        >
+          <Field label="Nom du modèle d’authentification approuvé">
+            <Input
+              placeholder="code_de_connexion"
+              value={template}
+              maxLength={512}
+              onChange={(e) => setTemplate(e.target.value)}
+            />
+          </Field>
+          <Button variant="outline" disabled={busy || template.trim() === settings.codeTemplate}>
+            <Save />
+            Enregistrer le modèle
+          </Button>
+        </form>
+        <label className="mt-5 flex items-start gap-3 text-sm">
+          <Checkbox
+            className="mt-0.5"
+            checked={settings.phoneCodes}
+            disabled={busy || (!settings.codeTemplate && !settings.phoneCodes)}
+            onCheckedChange={(v) =>
+              void act({ kind: "settings", values: { phoneCodes: v === true } })
+            }
           />
-        </Field>
-        <Button variant="outline" disabled={busy || template.trim() === settings.codeTemplate}>
-          <Save />
-          Enregistrer le modèle
-        </Button>
-      </form>
-      <label className="mt-5 flex items-start gap-3 text-sm">
-        <Checkbox
-          className="mt-0.5"
-          checked={settings.phoneCodes}
-          disabled={busy || (!settings.codeTemplate && !settings.phoneCodes)}
-          onCheckedChange={(v) =>
-            void act({ kind: "settings", values: { phoneCodes: v === true } })
-          }
-        />
-        <span>
-          Envoyer les codes demandés par téléphone
-          <span className="block text-xs text-muted-foreground">
-            Décoché : le choix « Code par téléphone » répond qu’il n’est pas encore disponible. Un
-            invité reçoit son code au numéro WhatsApp que son groupe a donné avec son accord ; ce
-            numéro ouvre alors l’espace du groupe.
+          <span>
+            Envoyer les codes demandés par téléphone
+            <span className="block text-xs text-muted-foreground">
+              Décoché : le choix « Code par téléphone » répond qu’il n’est pas encore disponible. Un
+              invité reçoit son code au numéro WhatsApp que son groupe a donné avec son accord ; ce
+              numéro ouvre alors l’espace du groupe.
+            </span>
           </span>
-        </span>
-      </label>
-
-      <h4 className="mb-3 mt-10 font-display text-xl">Mon accès</h4>
-      <div className="grid max-w-3xl gap-6 sm:grid-cols-2">
-        <form onSubmit={saveNumber} className="grid content-start gap-3">
-          <Field label="Mon numéro WhatsApp, pour recevoir mon code">
-            <Input
-              type="tel"
-              autoComplete="tel"
-              placeholder="+33 6 12 34 56 78"
-              value={phone}
-              maxLength={30}
-              onChange={(e) => setPhone(e.target.value)}
-            />
-          </Field>
-          <div>
-            <Button variant="outline" disabled={busy || working || phone.trim() === recorded}>
-              <Save />
-              Enregistrer mon numéro
-            </Button>
-          </div>
-        </form>
-        <form onSubmit={savePassword} className="grid content-start gap-3">
-          <Field label={`Mon mot de passe (${adminPasswordLength} caractères au moins)`}>
-            <Input
-              type="password"
-              autoComplete="new-password"
-              value={password}
-              minLength={adminPasswordLength}
-              maxLength={72}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </Field>
-          <div>
-            <Button
-              variant="outline"
-              disabled={busy || working || password.length < adminPasswordLength}
-            >
-              <Save />
-              Enregistrer mon mot de passe
-            </Button>
-          </div>
-        </form>
-      </div>
-      {note && (
-        <p role="status" className="mt-4 border-l-2 border-stationery-gold pl-4 text-sm">
-          {note}
-        </p>
-      )}
-
-      <h4 className="mb-3 mt-10 font-display text-xl">Seconde vérification</h4>
-      <label className="flex items-start gap-3 text-sm">
-        <Checkbox
-          className="mt-0.5"
-          checked={settings.adminTwoStep}
-          disabled={busy}
-          onCheckedChange={(v) => void changeTwoStep(v === true)}
-        />
-        <span>
-          Demander une seconde vérification à la connexion
-          <span className="block text-xs text-muted-foreground">
-            Coché : après le code ou le mot de passe, un code d’une application d’authentification
-            est demandé aux administrateurs. Décoché : le code ou le mot de passe suffit.
+        </label>
+      </Panel>
+      <Panel
+        title="Connexion : mon accès"
+        icon={UserRound}
+        note="Ce que vous enregistrez ici ne vaut que pour votre propre compte d’administrateur."
+      >
+        <div className="grid max-w-3xl gap-6 sm:grid-cols-2">
+          <form onSubmit={saveNumber} className="grid content-start gap-3">
+            <Field label="Mon numéro WhatsApp, pour recevoir mon code">
+              <Input
+                type="tel"
+                autoComplete="tel"
+                placeholder="+33 6 12 34 56 78"
+                value={phone}
+                maxLength={30}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+            </Field>
+            <div>
+              <Button variant="outline" disabled={busy || working || phone.trim() === recorded}>
+                <Save />
+                Enregistrer mon numéro
+              </Button>
+            </div>
+          </form>
+          <form onSubmit={savePassword} className="grid content-start gap-3">
+            <Field label={`Mon mot de passe (${adminPasswordLength} caractères au moins)`}>
+              <Input
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                minLength={adminPasswordLength}
+                maxLength={72}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </Field>
+            <div>
+              <Button
+                variant="outline"
+                disabled={busy || working || password.length < adminPasswordLength}
+              >
+                <Save />
+                Enregistrer mon mot de passe
+              </Button>
+            </div>
+          </form>
+        </div>
+        {note && (
+          <p role="status" className="mt-4 border-l-2 border-stationery-gold pl-4 text-sm">
+            {note}
+          </p>
+        )}
+      </Panel>
+      <Panel title="Connexion : seconde vérification" icon={ShieldCheck}>
+        <label className="flex items-start gap-3 text-sm">
+          <Checkbox
+            className="mt-0.5"
+            checked={settings.adminTwoStep}
+            disabled={busy}
+            onCheckedChange={(v) => void changeTwoStep(v === true)}
+          />
+          <span>
+            Demander une seconde vérification à la connexion
+            <span className="block text-xs text-muted-foreground">
+              Coché : après le code ou le mot de passe, un code d’une application d’authentification
+              est demandé aux administrateurs. Décoché : le code ou le mot de passe suffit.
+            </span>
           </span>
-        </span>
-      </label>
-    </div>
+        </label>
+      </Panel>
+    </>
   );
 }
