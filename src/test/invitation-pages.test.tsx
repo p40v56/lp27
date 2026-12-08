@@ -30,6 +30,7 @@ vi.mock("@/lib/wedding.functions", () => ({
   saveGuestResponse: vi.fn(),
   savePlusOne: vi.fn(),
   uploadWeddingPhoto: vi.fn(),
+  computeTravelDrives: vi.fn(),
   saveGroupMessage: vi.fn(),
   shareMemoryNote: vi.fn(),
   requestGuestCode: vi.fn(),
@@ -243,7 +244,7 @@ describe("Guest space, one page per section", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("soirée").tagName).toBe("STRONG");
     fireEvent.click(link("Venir et séjourner"));
-    expect(await screen.findByRole("heading", { name: "Hôtel du Parc" })).toBeInTheDocument();
+    expect(await screen.findByRole("rowheader", { name: "Hôtel du Parc" })).toBeInTheDocument();
     expect(screen.getByText("Standard")).toBeInTheDocument();
   });
 
@@ -284,7 +285,7 @@ describe("Guest space, one page per section", () => {
     } as unknown as InvitationData;
     page(<PrivateInvitation data={after} view="space" />);
     fireEvent.click(link("Venir et séjourner"));
-    expect(await screen.findByRole("heading", { name: "Gîte du Moulin" })).toBeInTheDocument();
+    expect(await screen.findByRole("rowheader", { name: "Gîte du Moulin" })).toBeInTheDocument();
     expect(screen.queryByText("Ancien texte libre")).toBeNull();
   });
 

@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlignLeft,
   BedDouble,
+  Car,
   Eye,
   ImagePlus,
   MapPin,
@@ -25,20 +27,29 @@ import {
   StandingBadge,
   TravelSection,
   dressImageUrl,
-  standingMarks,
+  standingLabel,
 } from "./guest-pages";
 import { guestText } from "@/lib/wedding-rules";
+import { guestCopy } from "@/lib/guest-copy";
 import { writeRich } from "@/lib/rich-text";
 import { readSettings } from "@/lib/wedding-settings";
 import { programmeImageLimit } from "@/lib/programme";
 import { artUrl } from "@/lib/programme-art";
 import {
   dressImageLimit,
+  computedDrive,
+  driveDestination,
+  driveMinutesLimit,
+  drivesCredited,
+  driveKey,
+  driveText,
   pageTextLimit,
   placeLimit,
   readDressCode,
+  readDrives,
   readTravel,
   shortTextLimit,
+  stayDrive,
   standings,
   stayLimit,
   travelTemplate,
@@ -49,6 +60,7 @@ import {
   type Travel,
 } from "@/lib/site-pages";
 import {
+  computeTravelDrives,
   uploadProgrammeImage,
   type ManagementData,
   type ManageInput,
@@ -261,6 +273,64 @@ export function TravelManager({ data, act, busy }: Props) {
     travel.stays.some((s) => !s.name.trim()) ||
     travel.places.some((p) => !guestText(p.name, "fr") && !guestText(p.name, "en"));
   const badSite = travel.stays.some((s) => !validWebsite(s.website.trim()));
+  // The drives: worked out by the server from what is saved, never typed here.
+  const compute = useServerFn(computeTravelDrives);
+  const cache = useQueryClient();
+  const drives = useMemo(() => readDrives(data.settings), [data.settings]);
+  const arrival = driveDestination(toSave);
+  const savedArrival = driveDestination(saved);
+  const [routing, setRouting] = useState("");
+  const [routeNote, setRouteNote] = useState("");
+  /** Asks the server for the missing drives, a few addresses at a time, until none is left. */
+  async function route(again = false) {
+    setRouteNote("");
+    try {
+      let found = 0;
+      const unknown = new Set<string>();
+      // Each call looks up a handful of addresses, a second apart; a dozen calls cover a full page.
+      for (let turn = 0; turn < 12; turn++) {
+        setRouting(
+          `Calcul des trajets en voiture… ${found ? `${found} trouvé(s). ` : ""}Gardez cette page ouverte.`,
+        );
+        const report = await compute({
+          data: { origin: window.location.origin, ...(again && turn === 0 ? { again } : {}) },
+        });
+        found += report.done;
+        report.unknown.forEach((address) => unknown.add(address));
+        if (report.problem) {
+          setRouteNote(
+            `Le calcul s’est arrêté (${report.problem}). Les trajets déjà trouvés sont gardés ; « Recalculer les trajets » reprend où il s’est arrêté.`,
+          );
+          break;
+        }
+        if (!report.remaining) {
+          setRouteNote(
+            unknown.size
+              ? `Trajets calculés. Adresse(s) introuvable(s) : ${[...unknown].join(" · ")}. Précisez le numéro, la rue, le code postal et la ville.`
+              : found
+                ? `${found} trajet(s) calculé(s).`
+                : "",
+          );
+          break;
+        }
+      }
+    } catch (error) {
+      setRouteNote(
+        error instanceof Error && error.message
+          ? error.message
+          : "Le calcul des trajets n’a pas abouti.",
+      );
+    } finally {
+      setRouting("");
+      await cache.invalidateQueries({ queryKey: ["wedding-management"] });
+    }
+  }
+  async function saveAndRoute() {
+    if (!(await act({ kind: "travel", ...toSave }))) return;
+    // Right after the save, with the addresses just written: only what changed is asked for.
+    if (toSave.driveAuto && arrival && toSave.stays.some((s) => s.address && !s.driveMinutes))
+      await route();
+  }
 
   const changePlace = (values: Partial<Place>) =>
     setTravel((t) => ({
@@ -278,7 +348,7 @@ export function TravelManager({ data, act, busy }: Props) {
       ...t,
       places: [
         ...t.places,
-        { id, name: {}, address: "", schedule: {}, parking: {}, notes: {}, image: "" },
+        { id, label: {}, name: {}, address: "", schedule: {}, parking: {}, notes: {}, image: "" },
       ],
     }));
     setPlaceId(id);
@@ -299,6 +369,7 @@ export function TravelManager({ data, act, busy }: Props) {
           price: "",
           rooms: "",
           notes: {},
+          driveMinutes: 0,
         },
       ],
     }));
@@ -373,6 +444,17 @@ export function TravelManager({ data, act, busy }: Props) {
         >
           {place ? (
             <div className="space-y-5">
+              <Field label="Intitulé au-dessus du nom (facultatif)">
+                <Input
+                  dir={direction}
+                  maxLength={shortTextLimit}
+                  placeholder="Cérémonie, Réception…"
+                  value={place.label[locale] ?? ""}
+                  onChange={(e) =>
+                    changePlace({ label: { ...place.label, [locale]: e.target.value } })
+                  }
+                />
+              </Field>
               <Field label="Nom du lieu">
                 <Input
                   dir={direction}
@@ -479,22 +561,18 @@ export function TravelManager({ data, act, busy }: Props) {
                   >
                     Non précisé
                   </button>
-                  {standings.map((level) => {
-                    const Icon = standingMarks[level].icon;
-                    return (
-                      <button
-                        key={level}
-                        type="button"
-                        className="standing-choice"
-                        data-standing={level}
-                        aria-pressed={stay.standing === level}
-                        onClick={() => changeStay({ standing: level })}
-                      >
-                        <Icon className="size-4" aria-hidden="true" />
-                        {standingMarks[level].label}
-                      </button>
-                    );
-                  })}
+                  {standings.map((level) => (
+                    <button
+                      key={level}
+                      type="button"
+                      className="standing-choice"
+                      data-standing={level}
+                      aria-pressed={stay.standing === level}
+                      onClick={() => changeStay({ standing: level })}
+                    >
+                      {standingLabel(level)}
+                    </button>
+                  ))}
                 </div>
               </div>
               <div className="grid gap-5 sm:grid-cols-2">
@@ -532,6 +610,37 @@ export function TravelManager({ data, act, busy }: Props) {
                   onChange={(e) => changeStay({ address: e.target.value })}
                 />
               </Field>
+              <div className="grid gap-2">
+                <Field label="Trajet en voiture jusqu’au lieu d’arrivée, en minutes (facultatif)">
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={driveMinutesLimit}
+                    step={1}
+                    className="max-w-40"
+                    placeholder={
+                      computedDrive(stay, arrival, drives)
+                        ? String(computedDrive(stay, arrival, drives))
+                        : ""
+                    }
+                    value={stay.driveMinutes || ""}
+                    onChange={(e) => {
+                      const minutes = Math.round(Number(e.target.value));
+                      changeStay({
+                        driveMinutes:
+                          Number.isFinite(minutes) && minutes > 0
+                            ? Math.min(minutes, driveMinutesLimit)
+                            : 0,
+                      });
+                    }}
+                  />
+                </Field>
+                <p className="text-xs text-muted-foreground">
+                  Ce que vous écrivez ici s’affiche tel quel et n’est jamais recalculé. Laissé vide,
+                  le trajet vient du calcul automatique s’il est activé plus bas.
+                </p>
+              </div>
               <div className="grid gap-2 text-sm">
                 <span>Texte libre</span>
                 <RichTextEditor
@@ -566,6 +675,129 @@ export function TravelManager({ data, act, busy }: Props) {
             </p>
           )}
         </ListAndForm>
+        <Panel
+          title="Trajet en voiture"
+          icon={Car}
+          note="Le tableau des hébergements indique la durée du trajet en voiture jusqu’au lieu choisi ici : celle que vous avez écrite pour un hébergement, sinon celle du calcul automatique."
+        >
+          <div className="grid max-w-3xl gap-5 sm:grid-cols-2">
+            <Field label="Lieu d’arrivée des trajets">
+              <Choice
+                label="Lieu d’arrivée des trajets"
+                placeholder="Aucun lieu n’a d’adresse"
+                value={arrival?.id ?? ""}
+                onChange={(id) => setTravel((t) => ({ ...t, driveTo: id }))}
+                options={travel.places
+                  .filter((p) => p.address.trim())
+                  .map((p) => ({
+                    value: p.id,
+                    label: guestText(p.name, "fr") || guestText(p.name, "en") || "Sans nom",
+                  }))}
+              />
+            </Field>
+            <Field label="Intitulé de la colonne (facultatif)">
+              <Input
+                dir={direction}
+                maxLength={shortTextLimit}
+                placeholder={guestCopy[locale].stayDrive}
+                value={travel.driveLabel[locale] ?? ""}
+                onChange={(e) =>
+                  setTravel((t) => ({
+                    ...t,
+                    driveLabel: { ...t.driveLabel, [locale]: e.target.value },
+                  }))
+                }
+              />
+            </Field>
+          </div>
+          <div className="mb-5 mt-6 grid max-w-3xl gap-3 border-t pt-5 text-sm">
+            <label className="flex items-start gap-3">
+              <Checkbox
+                className="mt-0.5"
+                checked={travel.driveAuto}
+                onCheckedChange={(checked) =>
+                  setTravel((t) => ({ ...t, driveAuto: checked === true }))
+                }
+              />
+              <span>
+                Calculer automatiquement les trajets à partir des adresses, avec les services
+                publics d’OpenStreetMap
+              </span>
+            </label>
+            <p className="text-muted-foreground">
+              En cochant cette case, vous choisissez d’utiliser deux services gratuits, tenus par
+              des bénévoles, et vous vous engagez à respecter leurs règles :{" "}
+              <a
+                className="underline underline-offset-4"
+                href="https://operations.osmfoundation.org/policies/nominatim/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Nominatim
+              </a>{" "}
+              situe chaque adresse et{" "}
+              <a
+                className="underline underline-offset-4"
+                href="https://routing.openstreetmap.de/about.html"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                OSRM
+              </a>{" "}
+              calcule la durée du trajet. Le site s’y tient ainsi : une demande par seconde au plus,
+              seulement à l’enregistrement de cette page ; le site se nomme à chaque demande ; une
+              adresse déjà située n’est jamais redemandée ; la source est citée sous le tableau.
+              Aucun des deux ne garantit sa disponibilité, et chacun peut retirer l’accès. Décochez
+              la case pour tout arrêter : plus aucune demande ne part, et les durées écrites à la
+              main restent. Ce sont des estimations, sans circulation.
+            </p>
+          </div>
+          <ul className="admin-rows mt-5 border-t">
+            {saved.stays.map((s) => {
+              const minutes = stayDrive(s, savedArrival, drives);
+              const tried =
+                !!savedArrival &&
+                drives.stays[s.id]?.key === driveKey(s.address, savedArrival.address);
+              return (
+                <li key={s.id}>
+                  <div className="admin-row-text">
+                    <p className="admin-row-name">{s.name}</p>
+                    <p className="admin-row-detail">{s.address || "Sans adresse"}</p>
+                  </div>
+                  <span className="text-sm">
+                    {minutes
+                      ? `${driveText(minutes, "fr")}${s.driveMinutes ? " (écrit à la main)" : ""}`
+                      : !s.address || !savedArrival
+                        ? "—"
+                        : tried
+                          ? "Adresse introuvable ou sans route"
+                          : saved.driveAuto
+                            ? "À calculer"
+                            : "Calcul désactivé"}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          {!saved.stays.length && (
+            <p className="admin-empty">Aucun hébergement enregistré pour l’instant.</p>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-4"
+            disabled={busy || !!routing || dirty || !savedArrival || !saved.driveAuto}
+            onClick={() => void route(true)}
+          >
+            <RotateCcw />
+            Recalculer les trajets
+          </Button>
+          {routeNote && (
+            <p role="status" className="mt-4 border-l-2 border-stationery-gold pl-4 text-sm">
+              {routeNote}
+            </p>
+          )}
+        </Panel>
       </div>
       {pictures.problem && (
         <p role="alert" className="mt-4 text-sm text-destructive">
@@ -576,19 +808,21 @@ export function TravelManager({ data, act, busy }: Props) {
         <Button
           type="button"
           disabled={busy || pictures.busy || !dirty || unnamed || badSite}
-          onClick={() => void act({ kind: "travel", ...toSave })}
+          onClick={() => void saveAndRoute()}
         >
           <Save />
           Enregistrer la page
         </Button>
         <p role="status" className="text-sm text-muted-foreground">
-          {unnamed
-            ? "Chaque lieu et chaque hébergement doit avoir un nom (en français ou en anglais pour un lieu)."
-            : badSite
-              ? "Un site web doit commencer par https:// ou http://."
-              : dirty
-                ? "Modifications non enregistrées : les invités ne les voient pas encore."
-                : "La page affichée aux invités est à jour."}
+          {routing
+            ? routing
+            : unnamed
+              ? "Chaque lieu et chaque hébergement doit avoir un nom (en français ou en anglais pour un lieu)."
+              : badSite
+                ? "Un site web doit commencer par https:// ou http://."
+                : dirty
+                  ? "Modifications non enregistrées : les invités ne les voient pas encore."
+                  : "La page affichée aux invités est à jour."}
         </p>
       </div>
 
@@ -603,7 +837,14 @@ export function TravelManager({ data, act, busy }: Props) {
               saved: true,
               intro: toSave.intro,
               places: toSave.places.map((p) => ({ ...p, imageUrl: pictures.urls[p.image] ?? "" })),
-              stays: toSave.stays.map((s) => ({ ...s, imageUrl: pictures.urls[s.image] ?? "" })),
+              stays: toSave.stays.map((s) => ({
+                ...s,
+                imageUrl: pictures.urls[s.image] ?? "",
+                drive: stayDrive(s, arrival, drives),
+              })),
+              driveTo: arrival?.id ?? "",
+              driveLabel: toSave.driveLabel,
+              driveCredit: drivesCredited(toSave, drives),
             }}
             legacy=""
             locale={locale}
@@ -632,7 +873,7 @@ export function DressCodeManager({ data, act, busy }: Props) {
     <section className="max-w-5xl">
       <PageHead
         title="Dress code"
-        note="Le texte s’affiche en haut de la page des invités, les illustrations en dessous."
+        note="Une accroche sous le titre, un bandeau pour ce qui vaut pour toutes les tenues, puis une carte « Pour elles » et une carte « Pour eux » à côté des illustrations."
       >
         <div className="w-52">
           <Choice
@@ -643,20 +884,69 @@ export function DressCodeManager({ data, act, busy }: Props) {
           />
         </div>
       </PageHead>
-      <Panel title="Texte et illustrations" icon={Shirt}>
-        <div className="grid gap-2 text-sm">
-          <span>Texte</span>
-          <RichTextEditor
-            key={locale}
-            label="Texte du dress code"
-            dir={direction}
-            limit={pageTextLimit}
-            value={page.body[locale] ?? ""}
-            onChange={(value) => setPage((p) => ({ ...p, body: { ...p.body, [locale]: value } }))}
-          />
-          <span className="text-xs text-muted-foreground">
-            Une langue laissée vide reprend le français.
-          </span>
+      <Panel
+        title="Texte et illustrations"
+        icon={Shirt}
+        note="Chaque champ est facultatif : ce qui reste vide n’apparaît pas. Une langue laissée vide reprend le français."
+      >
+        <div className="grid gap-5">
+          <Field label="Accroche, sous le titre">
+            <Input
+              dir={direction}
+              maxLength={shortTextLimit}
+              placeholder="Tenue de soirée, couleur bienvenue !"
+              value={page.tagline[locale] ?? ""}
+              onChange={(e) =>
+                setPage((p) => ({ ...p, tagline: { ...p.tagline, [locale]: e.target.value } }))
+              }
+            />
+          </Field>
+          <Field label="Bandeau, pour toutes les tenues">
+            <Input
+              dir={direction}
+              maxLength={shortTextLimit}
+              placeholder="Pour toutes les tenues : merci de laisser les motifs fleuris de côté."
+              value={page.note[locale] ?? ""}
+              onChange={(e) =>
+                setPage((p) => ({ ...p, note: { ...p.note, [locale]: e.target.value } }))
+              }
+            />
+          </Field>
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="grid content-start gap-2 text-sm">
+              <span>Pour elles</span>
+              <RichTextEditor
+                key={`her:${locale}`}
+                label="Pour elles"
+                dir={direction}
+                limit={pageTextLimit}
+                value={page.her[locale] ?? ""}
+                onChange={(value) => setPage((p) => ({ ...p, her: { ...p.her, [locale]: value } }))}
+              />
+            </div>
+            <div className="grid content-start gap-2 text-sm">
+              <span>Pour eux</span>
+              <RichTextEditor
+                key={`him:${locale}`}
+                label="Pour eux"
+                dir={direction}
+                limit={pageTextLimit}
+                value={page.him[locale] ?? ""}
+                onChange={(value) => setPage((p) => ({ ...p, him: { ...p.him, [locale]: value } }))}
+              />
+            </div>
+          </div>
+          <div className="grid gap-2 text-sm">
+            <span>Texte libre, sous les deux cartes (facultatif)</span>
+            <RichTextEditor
+              key={`body:${locale}`}
+              label="Texte du dress code"
+              dir={direction}
+              limit={pageTextLimit}
+              value={page.body[locale] ?? ""}
+              onChange={(value) => setPage((p) => ({ ...p, body: { ...p.body, [locale]: value } }))}
+            />
+          </div>
         </div>
 
         <div className="mt-8 grid gap-3 text-sm">
@@ -758,7 +1048,7 @@ export function DressCodeManager({ data, act, busy }: Props) {
           lang={locale === "ar-Latn" ? "ar" : locale}
         >
           <DressCodeSection
-            dressCode={{ body: toSave.body, images: shown }}
+            dressCode={{ ...toSave, images: shown }}
             locale={locale}
             fallback={settings.defaultLanguage}
             headingLevel="h3"

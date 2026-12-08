@@ -10,7 +10,8 @@ import { composeMail, linkPages, mailLink, siteOrigin, writeSendKind } from './m
 import { cardColors, cardFonts, cardLimits, readInvitationDesign, savedInvitationDesign } from './invitation-design';
 import { allRows, checked, codeSession, deliverEmail, networkErrorCode, deliverWhatsApp, emailBlock, issuePersonalToken, messagePlan, processSend, recipientAccount, required, senderLine, sendingStatus, whatsappBlock, whatsappConnected, type Client } from './sending';
 import { codeTooSoon, phoneCodeBlock, phoneNumber, recipientForNumber } from './sign-in';
-import { dressImageLimit, isSiteFile, pageTextLimit, placeLimit, readDressCode, readTravel, shortTextLimit, stayLimit, validDressImage, validPageId, validStanding, validTravelImage, validWebsite } from './site-pages';
+import { dressImageLimit, driveDestination, driveMinutesLimit, drivesCredited, isSiteFile, pageTextLimit, placeLimit, readDressCode, readDrives, readTravel, shortTextLimit, stayDrive, stayLimit, validDressImage, validPageId, validStanding, validTravelImage, validWebsite } from './site-pages';
+import { fillDrives } from './travel-drives';
 import { invitationInput, recipientIdentityChanged } from './invitation-input';
 import { guestContactInput } from './guest-contact-input';
 import type { Database } from '@/integrations/supabase/types';
@@ -129,11 +130,14 @@ export const guestInvitation = createServerFn({method:'POST'}).middleware([requi
     const songEvents=readProgramme(settings.values).filter(m=>m.rsvp&&m.dance&&m.eventId).map(m=>m.eventId);
     // The pages the administrators fill in. Pictures are private files, read through links that expire.
     const savedTravel=readTravel(settings.values), savedDress=readDressCode(settings.values);
+    const arrival=driveDestination(savedTravel), savedDrives=readDrives(settings.values);
     const pageImages=await programmeImageUrls([...savedTravel.places.map(p=>p.image),...savedTravel.stays.map(s=>s.image),...savedDress.images]);
     // saved: once the page was saved, the older free text of the Content tab is no longer shown.
     const savedValues=settings.values;
-    const travel={saved:!!savedValues&&typeof savedValues==='object'&&!Array.isArray(savedValues)&&'travel' in savedValues,intro:savedTravel.intro,places:savedTravel.places.map(p=>({...p,imageUrl:pageImages[p.image]??''})),stays:savedTravel.stays.map(s=>({...s,imageUrl:pageImages[s.image]??''}))};
-    const dressCode=savedDress.published?{body:savedDress.body,images:savedDress.images.map(image=>({image,url:pageImages[image]??''}))}:null;
+    const travel={saved:!!savedValues&&typeof savedValues==='object'&&!Array.isArray(savedValues)&&'travel' in savedValues,intro:savedTravel.intro,places:savedTravel.places.map(p=>({...p,imageUrl:pageImages[p.image]??''})),
+      // The drive to the place of the reception, for the lodgings whose two addresses it was worked out for.
+      driveTo:arrival?.id??'',driveLabel:savedTravel.driveLabel,driveCredit:drivesCredited(savedTravel,savedDrives),stays:savedTravel.stays.map(({driveMinutes:_typed,...s})=>({...s,imageUrl:pageImages[s.image]??'',drive:stayDrive({...s,driveMinutes:_typed},arrival,savedDrives)}))};
+    const dressCode=savedDress.published?{tagline:savedDress.tagline,note:savedDress.note,her:savedDress.her,him:savedDress.him,body:savedDress.body,images:savedDress.images.map(image=>({image,url:pageImages[image]??''}))}:null;
     // The venue's picture is a private file too, and goes out with the published seating only.
     const venuePlan=readSeatingPlan(settings.values);
     const venuePicture=config.seatingPublished&&venuePlan.image?(await programmeImageUrls([venuePlan.image]))[venuePlan.image]??'':'';
@@ -242,14 +246,14 @@ const manageSchema = z.discriminatedUnion('kind',[
     z.object({kind:z.literal('event'),id:uuid.optional(),name:textMap,venue:textMap,startsLocal:z.string().max(16),timeZone:z.string().min(1).max(80),published:z.boolean()}),
     z.object({kind:z.literal('deleteGuest'),id:uuid}),
     // "Travel and stay": the places of the day and where to sleep. Saved whole, every field optional.
-    z.object({kind:z.literal('travel'),intro:richMap,places:z.array(z.object({id:z.string().refine(validPageId,'Identifiant invalide.'),name:shortMap,address:z.string().trim().max(shortTextLimit),schedule:shortMap,parking:shortMap,notes:richMap,image:z.string().max(60).refine(validTravelImage,'Image invalide.')})).max(placeLimit),stays:z.array(z.object({id:z.string().refine(validPageId,'Identifiant invalide.'),name:z.string().trim().max(shortTextLimit),image:z.string().max(60).refine(validTravelImage,'Image invalide.'),website:z.string().trim().max(300).refine(validWebsite,'Le site web doit commencer par https:// ou http://.'),address:z.string().trim().max(shortTextLimit),standing:z.string().refine(validStanding,'Standing invalide.'),price:z.string().trim().max(60),rooms:z.string().trim().max(60),notes:richMap})).max(stayLimit)}),
+    z.object({kind:z.literal('travel'),driveTo:z.string().max(40).refine(v=>v===''||validPageId(v),'Lieu d’arrivée invalide.').default(''),driveLabel:shortMap.default({}),driveAuto:z.boolean().default(false),intro:richMap,places:z.array(z.object({id:z.string().refine(validPageId,'Identifiant invalide.'),label:shortMap.default({}),name:shortMap,address:z.string().trim().max(shortTextLimit),schedule:shortMap,parking:shortMap,notes:richMap,image:z.string().max(60).refine(validTravelImage,'Image invalide.')})).max(placeLimit),stays:z.array(z.object({id:z.string().refine(validPageId,'Identifiant invalide.'),name:z.string().trim().max(shortTextLimit),image:z.string().max(60).refine(validTravelImage,'Image invalide.'),website:z.string().trim().max(300).refine(validWebsite,'Le site web doit commencer par https:// ou http://.'),address:z.string().trim().max(shortTextLimit),standing:z.string().refine(validStanding,'Standing invalide.'),price:z.string().trim().max(60),rooms:z.string().trim().max(60),notes:richMap,driveMinutes:z.number().int().min(0).max(driveMinutesLimit).default(0)})).max(stayLimit)}),
     z.object({kind:z.literal('invitationDesign'),blocks:z.array(z.discriminatedUnion('kind',[
       z.object({kind:z.literal('text'),...cardCommon,text:cardText,font:z.enum(cardFontNames),size:z.number().int().min(cardLimits.size[0]).max(cardLimits.size[1]),color:z.enum(cardColorNames),uppercase:z.boolean(),italic:z.boolean(),bold:z.boolean()}),
       z.object({kind:z.literal('image'),...cardCommon,width:z.number().int().min(cardLimits.imageWidth[0]).max(cardLimits.imageWidth[1])}),
       z.object({kind:z.literal('rule'),...cardCommon,width:z.number().int().min(cardLimits.ruleWidth[0]).max(cardLimits.ruleWidth[1])}),
       z.object({kind:z.literal('button'),...cardCommon,text:cardText}),
     ])).min(1).max(cardLimits.blocks)}),
-    z.object({kind:z.literal('dressCode'),published:z.boolean(),body:richMap,images:z.array(z.string().max(60).refine(validDressImage,'Image invalide.')).max(dressImageLimit)}),
+    z.object({kind:z.literal('dressCode'),published:z.boolean(),tagline:shortMap.default({}),note:shortMap.default({}),her:richMap.default({}),him:richMap.default({}),body:richMap,images:z.array(z.string().max(60).refine(validDressImage,'Image invalide.')).max(dressImageLimit)}),
     // The whole programme is saved at once, in the order the administrators see it.
     z.object({kind:z.literal('programme'),moments:z.array(z.object({id:z.string().refine(validMomentId,'Identifiant invalide.'),date:dateOrEmpty,time:z.string().refine(validMomentTime,'Heure invalide.'),title:z.partialRecord(locales,z.string().max(momentTitleLimit)),body:z.partialRecord(locales,z.string().max(momentBodyLimit)),image:z.string().max(60).refine(validMomentImage,'Image invalide.'),address:z.string().trim().max(momentAddressLimit),published:z.boolean(),rsvp:z.boolean(),replyName:z.partialRecord(locales,z.string().max(replyNameLimit)).default({}),meal:z.boolean(),dance:z.boolean(),calendar:z.boolean(),eventId:z.string().refine(validEventId,'Événement invalide.')})).max(programmeLimit)}),
   ]);
@@ -411,10 +415,10 @@ export const manageWedding = createServerFn({method:'POST'}).middleware([require
       if(data.kind==='travel') {
         if(new Set([...data.places,...data.stays].map(x=>x.id)).size!==data.places.length+data.stays.length) throw new Error('Deux fiches portent le même identifiant.');
         if(data.stays.some(s=>!s.name)) throw new Error('Chaque hébergement doit avoir un nom.');
-        checked(await c.from('wedding_settings').update({values:{...obj,travel:{intro:data.intro,places:data.places,stays:data.stays}}}).eq('id',true));
+        checked(await c.from('wedding_settings').update({values:{...obj,travel:{intro:data.intro,places:data.places,stays:data.stays,driveTo:data.driveTo,driveLabel:data.driveLabel,driveAuto:data.driveAuto}}}).eq('id',true));
         await removeUnusedFiles('travel',[...data.places.map(p=>p.image),...data.stays.map(s=>s.image)]);
       } else {
-        checked(await c.from('wedding_settings').update({values:{...obj,dress_code:{published:data.published,body:data.body,images:data.images}}}).eq('id',true));
+        checked(await c.from('wedding_settings').update({values:{...obj,dress_code:{published:data.published,tagline:data.tagline,note:data.note,her:data.her,him:data.him,body:data.body,images:data.images}}}).eq('id',true));
         await removeUnusedFiles('dresscode',data.images);
       }
     }
@@ -516,6 +520,24 @@ export const retrySend = createServerFn({method:'POST'}).middleware([requireSupa
    return {queued:true};
  });
 
+// Works out the drives of "Travel and stay" that are missing, from the addresses saved: asked for
+// by the page right after it is saved. Only what was worked out is written, under its own key, so
+// that the page the administrators edit is never touched. A few addresses at a time: the answer
+// says how many are left, and the page asks again.
+export const computeTravelDrives = createServerFn({method:'POST'}).middleware([requireSupabaseAuth])
+ .inputValidator((input:unknown)=>z.object({origin:originInput,again:z.boolean().default(false)}).parse(input))
+ .handler(async({data,context})=>{
+   const c=context.supabase;await assertAdmin(c);
+   const values=await readValues(c),known=readDrives(values);
+   // The lookup is the administrators' choice, made on the page and theirs to undo: off, nothing leaves the site.
+   if(!readTravel(values).driveAuto) return {done:0,remaining:0,unknown:[] as string[],problem:'le calcul automatique est désactivé'};
+   // Asked again on purpose: every drive is worked out anew, and an address that was not found gets another try.
+   const before=data.again?{stays:{},geo:Object.fromEntries(Object.entries(known.geo).filter(([,where])=>where))}:known;
+   const report=await fillDrives(readTravel(values),before,{fetch:(url,init)=>fetch(url,init),wait:ms=>new Promise(done=>setTimeout(done,ms)),site:siteOrigin(data.origin)});
+   // Read again just before writing: the lookups took a moment, and the page may have been saved meanwhile.
+   checked(await c.from('wedding_settings').update({values:{...valuesObject(await readValues(c)),travel_drives:report.drives}}).eq('id',true));
+   return {done:report.done,remaining:report.remaining,unknown:report.unknown,problem:report.problem};
+ });
 // Sends one e-mail to the administrator who asks, from the sending address of the settings.
 // When the mail service accepts it, the address is marked as proven: real sends can then be switched on.
 export const sendTestEmail = createServerFn({method:'POST'}).middleware([requireSupabaseAuth])

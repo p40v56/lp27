@@ -311,3 +311,10 @@ export function mapsUrl(venue: string) {
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue.trim())}`
     : "";
 }
+
+/** A link that opens the drive from one address to another. */
+export function routeUrl(from: string, to: string) {
+  return from.trim() && to.trim()
+    ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(from.trim())}&destination=${encodeURIComponent(to.trim())}&travelmode=driving`
+    : "";
+}

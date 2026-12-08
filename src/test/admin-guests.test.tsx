@@ -107,6 +107,7 @@ vi.mock("@/lib/wedding.functions", () => ({
   shareMemoryNote: vi.fn(),
   uploadWeddingPhoto: vi.fn(),
   uploadProgrammeImage: vi.fn(),
+  computeTravelDrives: vi.fn(),
   uploadInvitationArt: vi.fn(),
 }));
 // A list of choices as a plain list: what is chosen is what the page receives.

@@ -82,6 +82,7 @@ vi.mock("@/lib/wedding.functions", () => ({
   shareMemoryNote: vi.fn(),
   uploadWeddingPhoto: vi.fn(),
   uploadProgrammeImage: vi.fn(),
+  computeTravelDrives: vi.fn(),
   uploadInvitationArt: vi.fn(),
 }));
 
@@ -223,8 +224,11 @@ describe("Administrators' tabs", () => {
     expect(await screen.findByRole("button", { name: /Hôtel du Parc/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Enregistrer la page" })).toBeEnabled();
     fireEvent.click(within(menu).getByRole("button", { name: "Dress code" }));
-    expect(await screen.findByRole("textbox", { name: "Texte du dress code" })).toHaveTextContent(
-      "sortez vos plus belles tenues de soirée",
+    expect(await screen.findByRole("textbox", { name: "Pour elles" })).toHaveTextContent(
+      "Robe longue de soirée et talons.",
+    );
+    expect(screen.getByLabelText("Accroche, sous le titre")).toHaveValue(
+      "Tenue de soirée, couleur bienvenue !",
     );
   });
 
