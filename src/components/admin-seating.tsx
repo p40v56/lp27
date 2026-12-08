@@ -1,15 +1,49 @@
-import { useState, type FormEvent } from "react";
-import { Plus, Save, Trash2, UserMinus } from "lucide-react";
+import { useRef, useState, type FormEvent } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { ImagePlus, Plus, Save, Trash2, UserMinus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Field, Choice } from "./wedding-fields";
 import { FloorPlan, type SeatPick } from "./seating-plan";
 import { readSettings } from "@/lib/wedding-settings";
-import { freeTableSpot, readSeatPositions, seatLayout } from "@/lib/wedding-rules";
-import type { ManagementData, ManageInput } from "@/lib/wedding.functions";
+import {
+  freeTableSpot,
+  planRatioRange,
+  readSeatPositions,
+  readSeatingPlan,
+  seatLayout,
+  tableScaleRange,
+} from "@/lib/wedding-rules";
+import { programmeImageLimit } from "@/lib/programme";
+import {
+  uploadProgrammeImage,
+  type ManagementData,
+  type ManageInput,
+} from "@/lib/wedding.functions";
 
 type Act = (input: ManageInput) => Promise<boolean>;
+
+function asBase64(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(new Error("Lecture du fichier impossible."));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Width over height of a picture, so the plan takes its exact shape; 4:3 when it cannot be measured. */
+async function pictureRatio(file: File) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const ratio = bitmap.width / bitmap.height;
+    bitmap.close();
+    return Math.min(planRatioRange[1], Math.max(planRatioRange[0], ratio));
+  } catch {
+    return 4 / 3;
+  }
+}
 
 /**
  * The room plan, as guests will see it. Tables are dragged into place; each
@@ -34,6 +68,66 @@ export function SeatingManager({
   const [capacity, setCapacity] = useState("8");
   const [seat, setSeat] = useState<SeatPick | null>(null);
   const [search, setSearch] = useState("");
+  // The venue behind the tables, and the size every table is drawn at.
+  const venue = readSeatingPlan(data.settings);
+  const upload = useServerFn(uploadProgrammeImage);
+  const picker = useRef<HTMLInputElement>(null);
+  const [uploaded, setUploaded] = useState<Record<string, string>>({});
+  const [uploading, setUploading] = useState(false);
+  const [problem, setProblem] = useState("");
+  // The size being tried with the slider, shown at once and saved when the slider is released.
+  const [trial, setTrial] = useState<number | null>(null);
+  const tableScale = trial ?? venue.tableScale;
+  const pictures: Record<string, string> = { ...data.programmeImages, ...uploaded };
+  const venuePlan = {
+    imageUrl: venue.image ? (pictures[venue.image] ?? "") : "",
+    ratio: venue.ratio,
+    tableScale,
+    spots: venue.spots,
+  };
+
+  async function importPlan(file: File | undefined) {
+    if (!file) return;
+    setProblem("");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setProblem("Choisissez une image JPEG, PNG ou WebP.");
+      return;
+    }
+    if (file.size > programmeImageLimit) {
+      setProblem("Image trop volumineuse : 5 Mo maximum.");
+      return;
+    }
+    setUploading(true);
+    try {
+      const ratio = await pictureRatio(file);
+      const result = await upload({
+        data: {
+          folder: "seating",
+          type: file.type as "image/jpeg" | "image/png" | "image/webp",
+          base64: await asBase64(file),
+        },
+      });
+      setUploaded((all) => ({ ...all, [result.path]: result.url }));
+      await act({ kind: "seatingPlan", image: result.path, ratio });
+    } catch (error) {
+      setProblem(error instanceof Error && error.message ? error.message : "Import impossible.");
+    } finally {
+      setUploading(false);
+      if (picker.current) picker.current.value = "";
+    }
+  }
+  // The size tried stays on screen until the saved one has caught up with it, so the tables never jump back.
+  if (trial !== null && trial === venue.tableScale) setTrial(null);
+  const savingScale = useRef(false);
+  async function saveScale() {
+    if (trial === null || trial === venue.tableScale || savingScale.current) return;
+    savingScale.current = true;
+    try {
+      if (!(await act({ kind: "seatingPlan", tableScale: trial }))) setTrial(null);
+    } finally {
+      savingScale.current = false;
+    }
+  }
   const tables = [...data.tables].sort((a, b) =>
     a.name.localeCompare(b.name, undefined, { numeric: true }),
   );
@@ -185,10 +279,88 @@ export function SeatingManager({
         </Button>
       </form>
 
+      <div className="mt-6 grid gap-6 border-b pb-6 md:grid-cols-2">
+        <div>
+          <h3 className="font-display text-2xl">Plan du lieu</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Importez le plan du lieu avec ses salles : il s’affiche derrière les tables, pour vous
+            comme pour les invités, et le plan de salle prend ses proportions.
+          </p>
+          <input
+            ref={picker}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="sr-only"
+            aria-label="Fichier du plan du lieu"
+            onChange={(e) => void importPlan(e.target.files?.[0])}
+          />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || uploading}
+              onClick={() => picker.current?.click()}
+            >
+              <ImagePlus />
+              {uploading
+                ? "Import en cours…"
+                : venue.image
+                  ? "Remplacer le plan du lieu"
+                  : "Importer le plan du lieu"}
+            </Button>
+            {venue.image && (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy || uploading}
+                onClick={() => {
+                  if (window.confirm("Retirer le plan du lieu ? Les tables gardent leur place."))
+                    void act({ kind: "seatingPlan", image: "" });
+                }}
+              >
+                <Trash2 />
+                Retirer le plan
+              </Button>
+            )}
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">JPEG, PNG ou WebP, 5 Mo maximum.</p>
+          {problem && (
+            <p role="alert" className="mt-2 text-sm text-destructive">
+              {problem}
+            </p>
+          )}
+        </div>
+        <div>
+          <h3 className="font-display text-2xl">Taille des tables</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Toutes les tables grandissent ou rétrécissent ensemble, pour tenir dans les salles du
+            plan. Une table de plus de quatorze places reste un peu plus large que les autres, pour
+            que ses places ne se touchent pas.
+          </p>
+          <label className="mt-3 flex items-center gap-3 text-sm">
+            <input
+              type="range"
+              className="floor-size"
+              aria-label="Taille des tables"
+              min={tableScaleRange[0] * 100}
+              max={tableScaleRange[1] * 100}
+              step={5}
+              value={Math.round(tableScale * 100)}
+              disabled={busy}
+              onChange={(e) => setTrial(Number(e.target.value) / 100)}
+              onPointerUp={() => void saveScale()}
+              onKeyUp={() => void saveScale()}
+              onBlur={() => void saveScale()}
+            />
+            <span className="w-14 tabular-nums">{Math.round(tableScale * 100)} %</span>
+          </label>
+        </div>
+      </div>
+
       <p className="my-4 text-sm text-muted-foreground">
         Faites glisser une table pour la déplacer (ou les flèches du clavier). Cliquez un point pour
         choisir qui s’y assoit. Cliquez le centre d’une table pour la renommer, changer son nombre
-        de places ou la supprimer.
+        de places ou la supprimer. Les boutons de zoom, ou Ctrl + molette, rapprochent une salle.
       </p>
       <FloorPlan
         tables={data.tables}
@@ -200,19 +372,24 @@ export function SeatingManager({
         onSeat={(tableId, index) => setSeat({ tableId, index })}
         onMove={(tableId, x, y) => {
           const table = data.tables.find((t) => t.id === tableId);
-          if (!table || (table.x === x && table.y === y)) return;
+          const before = venue.spots[table?.id ?? ""] ?? table;
+          if (!table || (before?.x === x && before.y === y)) return;
+          // The table keeps whole hundredths; its exact spot is saved beside the plan.
           return act({
             kind: "table",
             id: table.id,
             name: table.name,
             capacity: table.capacity,
-            x,
-            y,
+            x: Math.round(x),
+            y: Math.round(y),
+            spot: { x, y },
           });
         }}
         label="Plan de salle"
         freeLabel="Place libre"
         placeLabel="place"
+        plan={venuePlan}
+        zoomLabels={{ in: "Agrandir le plan", out: "Réduire le plan", fit: "Voir tout le plan" }}
       />
 
       {edited && (

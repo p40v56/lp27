@@ -36,7 +36,10 @@ vi.mock("@/lib/wedding.functions", () => ({
   uploadWeddingPhoto: calls.upload,
   saveGroupMessage: calls.groupNote,
 }));
-vi.mock("@/lib/spotify.functions", () => ({ spotifyTrackSearch: calls.search, checkSpotify: vi.fn() }));
+vi.mock("@/lib/spotify.functions", () => ({
+  spotifyTrackSearch: calls.search,
+  checkSpotify: vi.fn(),
+}));
 
 const group = "10000000-0000-4000-8000-000000000001";
 const camille = "20000000-0000-4000-8000-000000000001";
@@ -377,7 +380,9 @@ describe("Coming or not, then the whole programme or a part", () => {
     expect(
       screen.getByRole("button", { name: "The whole programme — Camille Exemple" }),
     ).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByRole("checkbox", { name: /Church/ })).toBeNull();
+    // The moments are on the same line from the start, all ticked.
+    expect(screen.getAllByRole("checkbox")).toHaveLength(3);
+    for (const box of screen.getAllByRole("checkbox")) expect(box).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
     await waitFor(() => expect(calls.response).toHaveBeenCalledTimes(3));
     expect(sent().every(([, attending]) => attending)).toBe(true);
@@ -388,8 +393,15 @@ describe("Coming or not, then the whole programme or a part", () => {
     calls.response.mockResolvedValue({ version: 1 });
     page(<GroupRsvp data={invitation(three)} locale="en" />);
     fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
-    fireEvent.click(screen.getByRole("button", { name: "Only a part — Camille Exemple" }));
-    // Nothing ticked yet: the reply is not sent.
+    // Unticking a moment is enough to say "only a part".
+    fireEvent.click(screen.getByRole("checkbox", { name: "Dinner — Camille Exemple" }));
+    expect(screen.getByRole("button", { name: "Only a part — Camille Exemple" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "Party — Camille Exemple" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Church — Camille Exemple" }));
+    // Nothing ticked any more: the reply is not sent.
     fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
     expect(
       await screen.findByText("Tick at least one moment of the programme."),
@@ -412,13 +424,51 @@ describe("Coming or not, then the whole programme or a part", () => {
     // Coming to the whole programme includes the dancing.
     fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
     expect(promise()).toBeInTheDocument();
-    // Coming for a part: only once the dance party is ticked.
+    // "Only a part" starts from everything ticked: the dancing is still in.
     fireEvent.click(screen.getByRole("button", { name: "Only a part — Camille Exemple" }));
-    expect(promise()).toBeNull();
+    expect(promise()).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Church — Camille Exemple" }));
+    expect(promise()).toBeInTheDocument();
+    // Without the dance party, no promise; with it again, the promise is back.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Party — Camille Exemple" }));
     expect(promise()).toBeNull();
     fireEvent.click(screen.getByRole("checkbox", { name: "Party — Camille Exemple" }));
     expect(promise()).toBeInTheDocument();
+    // Back to the whole programme, every moment shows ticked again.
+    fireEvent.click(screen.getByRole("button", { name: "The whole programme — Camille Exemple" }));
+    for (const box of screen.getAllByRole("checkbox")) expect(box).toBeChecked();
+  });
+
+  it("asks for allergies once per person and keeps them with every meal attended", async () => {
+    calls.contact.mockResolvedValue({});
+    calls.response.mockResolvedValue({ version: 1 });
+    // The church asks for a reply without a dish.
+    page(<GroupRsvp data={invitation({ ...three, noMealEvents: [church] })} locale="en" />);
+    const needs = () => screen.queryAllByRole("textbox", { name: /Allergies and dietary/ });
+    expect(needs()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
+    expect(needs()).toHaveLength(1);
+    // Ticking and unticking moments neither adds nor removes a line.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Party — Camille Exemple" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Church — Camille Exemple" }));
+    expect(needs()).toHaveLength(1);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Church — Camille Exemple" }));
+    expect(needs()).toHaveLength(1);
+    fireEvent.change(needs()[0] as HTMLElement, { target: { value: "No nuts" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    await waitFor(() => expect(calls.response).toHaveBeenCalledTimes(3));
+    expect(
+      calls.response.mock.calls.map(([input]) => [
+        input.data.eventId,
+        input.data.attending,
+        input.data.dietary,
+      ]),
+    ).toEqual([
+      // The church is attended, but no dish is served there: the allergies stay with the dinner.
+      [church, true, ""],
+      [wedding, true, "No nuts"],
+      [party, false, ""],
+    ]);
   });
 
   it("shows a saved reply as a summary, with a button to change it", async () => {
@@ -493,6 +543,46 @@ describe("Find my table", () => {
       group_id: "other-group",
     },
   ];
+
+  it("shows the venue's picture and the administrators' table size once the seating is published", () => {
+    const { container } = page(
+      <Seating
+        data={invitation(
+          { tables, seats },
+          {
+            seatingPlan: {
+              imageUrl: "https://files.example/plan.png",
+              ratio: 1.5,
+              tableScale: 0.6,
+              spots: { t3: { x: 44.5, y: 81.5 } },
+            },
+          },
+        )}
+        locale="en"
+      />,
+    );
+    expect(container.querySelector("img.floor-plan-art")).toHaveAttribute(
+      "src",
+      "https://files.example/plan.png",
+    );
+    const plan = container.querySelector<HTMLElement>(".floor-plan");
+    expect(plan?.style.getPropertyValue("--floor-ratio")).toBe("1.5");
+    expect(plan?.style.getPropertyValue("--floor-scale")).toBe("0.6");
+    expect(container.querySelector("#plan-t3")).toHaveStyle({ left: "44.5%", top: "81.5%" });
+    // Guests zoom with the same buttons, in their language.
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(plan?.style.getPropertyValue("--floor-zoom")).toBe("1.3");
+    fireEvent.click(screen.getByRole("button", { name: "See the whole plan" }));
+    expect(plan?.style.getPropertyValue("--floor-zoom")).toBe("1");
+  });
+
+  it("still draws a plan saved on the device before the venue's picture existed", () => {
+    const data = invitation({ tables, seats });
+    // The older saved form has no plan in its settings at all.
+    const { container } = page(<Seating data={data} locale="en" />);
+    expect(container.querySelector(".floor-plan")).toHaveAttribute("data-venue", "false");
+    expect(container.querySelectorAll(".floor-table")).toHaveLength(3);
+  });
 
   it("draws one dot per place and colours the places of the viewing group", () => {
     const { container } = page(

@@ -405,6 +405,21 @@ function PersonReply({
       coming === null ? null : !coming ? false : partial ? chosen[e.id] === true : true,
     ]),
   );
+  const ticked = (eventId: string) => (partial ? chosen[eventId] === true : true);
+  // Moments are always shown: unticking one while "the whole programme" is chosen means "a part".
+  function tick(eventId: string, value: boolean) {
+    const next = Object.fromEntries(
+      events.map((e) => [e.id, e.id === eventId ? value : ticked(e.id)]),
+    );
+    setChosen(next);
+    setPartial(true);
+  }
+  function choosePart() {
+    // Starts from what was ticked before, or from everything when nothing was.
+    if (!events.some((e) => chosen[e.id] === true))
+      setChosen(Object.fromEntries(events.map((e) => [e.id, true])));
+    setPartial(true);
+  }
   function setAnswer(eventId: string, value: boolean) {
     const next = { ...answers, [eventId]: value };
     const values = events.map((e) => next[e.id] === true);
@@ -421,6 +436,8 @@ function PersonReply({
   const attending = events.filter((e) => answers[e.id] === true);
   // A moment can ask for a reply without a dish (the ceremony, for instance).
   const withMeal = events.filter((e) => !data.noMealEvents.includes(e.id));
+  // Allergies are asked once per person and kept with each meal the person comes to.
+  const needs = withMeal.map((e) => dietary[e.id] ?? "").find(Boolean) ?? "";
   const open = data.settings.rsvpOpen;
   const mealOptions = data.settings.mealOptions;
   const conflictEvent = conflict ? events.find((e) => e.id === conflict.eventId) : undefined;
@@ -558,23 +575,23 @@ function PersonReply({
               disabled={!open}
               aria-pressed={partial}
               aria-label={`${copy.partProgramme} — ${guest.name}`}
-              onClick={() => setPartial(true)}
+              onClick={choosePart}
             >
               {copy.partProgramme}
             </button>
           </div>
-          {partial &&
-            events.map((e) => (
-              <label key={e.id} className="guest-moment" data-checked={chosen[e.id] === true}>
-                <Checkbox
-                  disabled={!open}
-                  checked={chosen[e.id] === true}
-                  aria-label={`${guestText(e.name, locale)} — ${guest.name}`}
-                  onCheckedChange={(v) => setChosen((all) => ({ ...all, [e.id]: v === true }))}
-                />
-                {guestText(e.name, locale)}
-              </label>
-            ))}
+          {/* Always on the same line as the choice above, so nothing moves when it changes. */}
+          {events.map((e) => (
+            <label key={e.id} className="guest-moment" data-checked={ticked(e.id)}>
+              <Checkbox
+                disabled={!open}
+                checked={ticked(e.id)}
+                aria-label={`${guestText(e.name, locale)} — ${guest.name}`}
+                onCheckedChange={(v) => tick(e.id, v === true)}
+              />
+              {guestText(e.name, locale)}
+            </label>
+          ))}
         </div>
       )}
       <div className="guest-contact-grid">
@@ -666,28 +683,29 @@ function PersonReply({
           {copy.consent}
         </label>
       )}
-      {attending.length > 0 && (
-        <div className="mt-5 space-y-5">
-          {attending
-            .filter((e) => withMeal.includes(e))
-            .map((e) => (
-              <Input
-                key={e.id}
-                aria-label={`${copy.dietary} — ${guest.name}`}
-                placeholder={
-                  withMeal.length > 1
-                    ? `${copy.dietary} — ${guestText(e.name, locale)}`
-                    : copy.dietary
-                }
-                value={dietary[e.id] ?? ""}
-                onChange={(v) => setDietary((a) => ({ ...a, [e.id]: v.target.value }))}
-                maxLength={1000}
-              />
-            ))}
-          {promisesSong(
-            attending.map((e) => e.id),
-            data.songEvents,
-          ) && <SongPicker guestId={guest.id} data={data} locale={locale} />}
+      {coming === true && withMeal.length > 0 && (
+        // One line per person, there as soon as the person comes: ticking moments moves nothing.
+        <Input
+          className="mt-4"
+          aria-label={`${copy.dietary} — ${guest.name}`}
+          placeholder={copy.dietary}
+          disabled={!open}
+          value={needs}
+          onChange={(v) =>
+            setDietary((all) => ({
+              ...all,
+              ...Object.fromEntries(withMeal.map((e) => [e.id, v.target.value])),
+            }))
+          }
+          maxLength={1000}
+        />
+      )}
+      {promisesSong(
+        attending.map((e) => e.id),
+        data.songEvents,
+      ) && (
+        <div className="mt-5">
+          <SongPicker guestId={guest.id} data={data} locale={locale} />
         </div>
       )}
       {message && (

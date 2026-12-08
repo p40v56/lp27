@@ -1,39 +1,86 @@
-import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
-export type GroupState = 'complete' | 'partial' | 'outstanding';
-export function groupState(eligible: { guest_id: string; event_id: string }[], responses: { guest_id: string; event_id: string; attending: boolean | null }[], slots: { state: string }[]): GroupState {
-  const answered = eligible.filter(e => responses.some(r => r.guest_id === e.guest_id && r.event_id === e.event_id && r.attending !== null)).length + slots.filter(s => s.state !== 'unanswered').length;
+import { parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js";
+export type GroupState = "complete" | "partial" | "outstanding";
+export function groupState(
+  eligible: { guest_id: string; event_id: string }[],
+  responses: { guest_id: string; event_id: string; attending: boolean | null }[],
+  slots: { state: string }[],
+): GroupState {
+  const answered =
+    eligible.filter((e) =>
+      responses.some(
+        (r) => r.guest_id === e.guest_id && r.event_id === e.event_id && r.attending !== null,
+      ),
+    ).length + slots.filter((s) => s.state !== "unanswered").length;
   const total = eligible.length + slots.length;
-  return total > 0 && answered === total ? 'complete' : answered > 0 ? 'partial' : 'outstanding';
+  return total > 0 && answered === total ? "complete" : answered > 0 ? "partial" : "outstanding";
 }
-export function normalizeContact(channel: string, value: string, country: CountryCode = 'FR') {
-  if (channel === 'email') {
+export function normalizeContact(channel: string, value: string, country: CountryCode = "FR") {
+  if (channel === "email") {
     const email = value.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Adresse e-mail invalide.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Adresse e-mail invalide.");
     return email;
   }
   const phone = parsePhoneNumberFromString(value, country);
-  if (!phone?.isValid()) throw new Error('Numéro international invalide.');
+  if (!phone?.isValid()) throw new Error("Numéro international invalide.");
   return phone.number;
 }
-export function uniqueDestinations<T extends { channel: string; destination: string }>(rows: T[]): T[] {
-  return [...new Map(rows.map(row => [`${row.channel}:${row.destination.toLowerCase()}`, row])).values()];
+export function uniqueDestinations<T extends { channel: string; destination: string }>(
+  rows: T[],
+): T[] {
+  return [
+    ...new Map(
+      rows.map((row) => [`${row.channel}:${row.destination.toLowerCase()}`, row]),
+    ).values(),
+  ];
 }
 export const photoLimit = 15 * 1024 * 1024;
-export function allowedPhoto(type: string, size: number) { return ['image/jpeg','image/png','image/webp'].includes(type) && size > 0 && size <= photoLimit; }
-export function guestText(value: unknown, locale: string, fallback = 'fr') {
-  if (!value || typeof value !== 'object') return '';
+export function allowedPhoto(type: string, size: number) {
+  return ["image/jpeg", "image/png", "image/webp"].includes(type) && size > 0 && size <= photoLimit;
+}
+export function guestText(value: unknown, locale: string, fallback = "fr") {
+  if (!value || typeof value !== "object") return "";
   const local = Reflect.get(value, locale);
   const defaultValue = Reflect.get(value, fallback);
-  return typeof local === 'string' && local ? local : typeof defaultValue === 'string' ? defaultValue : '';
+  return typeof local === "string" && local
+    ? local
+    : typeof defaultValue === "string"
+      ? defaultValue
+      : "";
 }
-export function calendarFile(event: { id: string; starts_at: string | null; name: unknown; venue: unknown }, locale: string) {
-  if (!event.starts_at) return '';
-  const date = (v: Date) => v.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  const escape = (v: string) => v.replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/,/g,'\\,').replace(/;/g,'\\;');
-  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Invitation privee//Wedding//FR','BEGIN:VEVENT',`UID:${event.id}@wedding`, `DTSTAMP:${date(new Date())}`,`DTSTART:${date(new Date(event.starts_at))}`,`SUMMARY:${escape(guestText(event.name,locale))}`,`LOCATION:${escape(guestText(event.venue,locale))}`,'END:VEVENT','END:VCALENDAR',''].join('\r\n');
+export function calendarFile(
+  event: { id: string; starts_at: string | null; name: unknown; venue: unknown },
+  locale: string,
+) {
+  if (!event.starts_at) return "";
+  const date = (v: Date) =>
+    v
+      .toISOString()
+      .replace(/[-:]/g, "")
+      .replace(/\.\d{3}/, "");
+  const escape = (v: string) =>
+    v.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Invitation privee//Wedding//FR",
+    "BEGIN:VEVENT",
+    `UID:${event.id}@wedding`,
+    `DTSTAMP:${date(new Date())}`,
+    `DTSTART:${date(new Date(event.starts_at))}`,
+    `SUMMARY:${escape(guestText(event.name, locale))}`,
+    `LOCATION:${escape(guestText(event.venue, locale))}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+    "",
+  ].join("\r\n");
 }
-export function downloadText(name: string, text: string, type = 'text/plain') {
-  const url = URL.createObjectURL(new Blob([text],{type})); const a=document.createElement('a'); a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);
+export function downloadText(name: string, text: string, type = "text/plain") {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 /**
@@ -114,6 +161,71 @@ export function insidePlan(x: number, y: number) {
     x: Math.min(91, Math.max(9, Math.round(x))),
     y: Math.min(86, Math.max(14, Math.round(y))),
   };
+}
+
+/** Where a table stands on the plan, in hundredths of its width and height, to a tenth. Its centre stays on the plan. */
+export function planSpot(x: number, y: number) {
+  const fit = (value: number) =>
+    Math.min(98.5, Math.max(1.5, Math.round((Number.isFinite(value) ? value : 50) * 10) / 10));
+  return { x: fit(x), y: fit(y) };
+}
+
+/** The picture of the venue behind the tables, kept in the private storage. */
+export const isSeatingFile = (value: string) => /^seating\/[0-9a-f-]{36}$/.test(value);
+/** Tables can be drawn from less than half to twice their usual size, all by the same amount. */
+export const tableScaleRange = [0.4, 2] as const;
+/** Width over height of the plan: a venue picture between a tall strip and a wide one. */
+export const planRatioRange = [0.4, 3] as const;
+
+export type SeatingPlan = {
+  /** Empty, or the path of the imported picture of the venue. */
+  image: string;
+  /** Width over height of that picture; 0 without one. */
+  ratio: number;
+  /** How large every table is drawn: 1 is the usual size. */
+  tableScale: number;
+  /** A table's exact spot once it was moved by hand, by table. */
+  spots: Record<string, { x: number; y: number }>;
+};
+
+/** Reads the saved plan of the venue; anything unreadable falls back to a plain plan and usual sizes. */
+export function readSeatingPlan(values: unknown): SeatingPlan {
+  const saved: unknown =
+    values && typeof values === "object" && !Array.isArray(values)
+      ? Reflect.get(values, "seating_plan")
+      : undefined;
+  const plan: SeatingPlan = { image: "", ratio: 0, tableScale: 1, spots: {} };
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return plan;
+  const image: unknown = Reflect.get(saved, "image");
+  const ratio: unknown = Reflect.get(saved, "ratio");
+  if (
+    typeof image === "string" &&
+    isSeatingFile(image) &&
+    typeof ratio === "number" &&
+    ratio >= planRatioRange[0] &&
+    ratio <= planRatioRange[1]
+  ) {
+    plan.image = image;
+    plan.ratio = ratio;
+  }
+  const scale: unknown = Reflect.get(saved, "tableScale");
+  if (typeof scale === "number" && Number.isFinite(scale))
+    plan.tableScale = Math.min(tableScaleRange[1], Math.max(tableScaleRange[0], scale));
+  const spots: unknown = Reflect.get(saved, "spots");
+  if (spots && typeof spots === "object" && !Array.isArray(spots))
+    for (const [id, spot] of Object.entries(spots)) {
+      if (!spot || typeof spot !== "object") continue;
+      const x: unknown = Reflect.get(spot, "x");
+      const y: unknown = Reflect.get(spot, "y");
+      if (
+        typeof x === "number" &&
+        typeof y === "number" &&
+        Number.isFinite(x) &&
+        Number.isFinite(y)
+      )
+        plan.spots[id] = planSpot(x, y);
+    }
+  return plan;
 }
 
 /** The place chosen for each guest at their table, by guest: 0 is the place at the top. */

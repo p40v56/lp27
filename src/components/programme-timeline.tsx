@@ -51,6 +51,8 @@ export function ProgrammeTimeline({
   const text = (value: LocalText) => guestText(value, locale, fallback);
   const dates = [...new Set(moments.map((m) => m.date).filter(Boolean))];
   const signature = moments.map((m) => m.id).join("|");
+  // Side by side, a long programme is cut into rows of the same length, six moments at most.
+  const columns = Math.max(1, Math.ceil(moments.length / Math.ceil(moments.length / 6)));
 
   // The line starts at the first moment's dot rather than at the top of the list.
   useEffect(() => {
@@ -135,21 +137,36 @@ export function ProgrammeTimeline({
         )}
       </header>
       <div className="programme-frise">
-        <ol className="programme-line" ref={line}>
+        <ol
+          className="programme-line"
+          ref={line}
+          style={{ "--programme-columns": columns } as CSSProperties}
+        >
           {moments.map((moment, index) => {
             const picture = moment.imageUrl || artUrl(moment.image);
             const route = mapsUrl(moment.address);
             const newDay = dates.length > 1 && moment.date !== moments[index - 1]?.date;
+            // Where the moment stands in its row, for the line that joins the dots side by side.
+            const first = index % columns === 0;
+            const last = index % columns === columns - 1 || index === moments.length - 1;
             return (
               <li
                 key={moment.id}
                 className="programme-moment"
                 data-side={index % 2 ? "end" : "start"}
+                data-row={first && last ? "only" : first ? "start" : last ? "end" : "middle"}
                 data-reveal
                 style={{ "--programme-order": index } as CSSProperties}
               >
-                {newDay && moment.date && (
-                  <p className="programme-day">{formatWeddingDate(moment.date, locale)}</p>
+                {/* Over several days, every moment keeps the place of a day line, so that side by side the drawings stay level. */}
+                {dates.length > 1 && (
+                  <p
+                    className="programme-day"
+                    data-empty={!(newDay && moment.date)}
+                    aria-hidden={!(newDay && moment.date) || undefined}
+                  >
+                    {newDay && moment.date ? formatWeddingDate(moment.date, locale) : "\u00a0"}
+                  </p>
                 )}
                 <div className="programme-art">
                   {picture && <img src={picture} alt="" loading="lazy" decoding="async" />}

@@ -4,6 +4,7 @@ import {
   defaultProgramme,
   formatMomentTime,
   readProgramme,
+  replyLabel,
   sortProgramme,
   validMomentImage,
 } from "@/lib/programme";
@@ -79,6 +80,7 @@ describe("Programme settings", () => {
       address: "1 rue du Parc",
       published: true,
       rsvp: false,
+      replyName: {},
       meal: true,
       dance: false,
       calendar: false,
@@ -119,6 +121,30 @@ describe("Programme settings", () => {
     expect(formatMomentTime("00:00", "en")).toBe("12 am");
     expect(formatMomentTime("16:30", "ar")).toBe("16:30");
     expect(formatMomentTime("", "fr")).toBe("");
+  });
+});
+
+describe("The name of a moment among the choices of the reply", () => {
+  it("is its short name when one was given, its title otherwise", () => {
+    const title = { fr: "Repas assis", en: "Seated dinner" };
+    expect(replyLabel({ title, replyName: {} })).toEqual(title);
+    expect(replyLabel({ title, replyName: { fr: "   " } })).toEqual(title);
+    // A short name stands alone: a language it lacks reads the French one, never the long title.
+    expect(replyLabel({ title, replyName: { fr: "Repas" } })).toEqual({ fr: "Repas" });
+  });
+
+  it("is read back from a saved programme, cut to its limit, and empty before it existed", () => {
+    const [named, old] = readProgramme({
+      programme: [
+        { id: "diner", title: { fr: "Repas assis" }, replyName: { fr: "Repas", xx: "?", en: "" } },
+        { id: "soiree", title: { fr: "Soirée dansante" }, replyName: { fr: "S".repeat(90) } },
+      ],
+    });
+    expect(named?.replyName).toEqual({ fr: "Repas" });
+    expect(old?.replyName.fr).toHaveLength(40);
+    expect(readProgramme({ programme: [{ id: "a", title: { fr: "A" } }] })[0]?.replyName).toEqual(
+      {},
+    );
   });
 });
 
@@ -304,6 +330,63 @@ describe("Programme timeline", () => {
     expect(screen.getByText("24 juin 2030")).toBeInTheDocument();
     expect(screen.getByText("25 juin 2030")).toBeInTheDocument();
   });
+
+  it("marks where each moment stands in its row, for the line drawn side by side", () => {
+    const draw = (count: number) => {
+      const many = Array.from({ length: count }, (_, i) => ({
+        ...(moments[i % moments.length] as (typeof moments)[number]),
+        id: `m${i}`,
+      }));
+      const { container, unmount } = render(
+        <ProgrammeTimeline
+          moments={many}
+          locale="fr"
+          fallback="fr"
+          heading="Le programme"
+          directions="Itinéraire"
+          calendar="Ajouter à mon calendrier"
+        />,
+      );
+      const line = container.querySelector<HTMLElement>(".programme-line");
+      const rows = [...container.querySelectorAll(".programme-moment")].map((li) =>
+        li.getAttribute("data-row"),
+      );
+      const columns = line?.style.getPropertyValue("--programme-columns");
+      unmount();
+      return { columns, rows };
+    };
+    // The five moments of the day stand on one line.
+    expect(draw(5)).toEqual({ columns: "5", rows: ["start", "middle", "middle", "middle", "end"] });
+    expect(draw(1)).toEqual({ columns: "1", rows: ["only"] });
+    // Past six, the programme is cut into rows of the same length: four then three, not six then one.
+    expect(draw(7)).toEqual({
+      columns: "4",
+      rows: ["start", "middle", "middle", "end", "start", "middle", "end"],
+    });
+  });
+
+  it("keeps the place of a day line under every moment only when several days are shown", () => {
+    const [first, second, third] = moments;
+    if (!first || !second || !third) throw new Error("missing moment");
+    const props = {
+      locale: "fr" as const,
+      fallback: "fr" as const,
+      heading: "Le programme",
+      directions: "Itinéraire",
+      calendar: "Ajouter à mon calendrier",
+    };
+    const one = render(<ProgrammeTimeline moments={[first, second]} {...props} />);
+    expect(one.container.querySelectorAll(".programme-day")).toHaveLength(0);
+    one.unmount();
+    const { container } = render(
+      <ProgrammeTimeline moments={[first, second, { ...third, date: "2030-06-25" }]} {...props} />,
+    );
+    const days = [...container.querySelectorAll(".programme-day")];
+    expect(days.map((day) => day.getAttribute("data-empty"))).toEqual(["false", "true", "false"]);
+    // The empty ones hold a place without being read out.
+    expect(days[1]).toHaveAttribute("aria-hidden", "true");
+    expect(days[1]?.textContent?.trim()).toBe("");
+  });
 });
 
 describe("Programme editor for the administrators", () => {
@@ -350,6 +433,7 @@ describe("Programme editor for the administrators", () => {
       address: "",
       published: true,
       rsvp: false,
+      replyName: {},
       meal: true,
       dance: false,
       calendar: false,
@@ -395,6 +479,29 @@ describe("Programme editor for the administrators", () => {
       ["diner", false, true],
       ["tiramisu", false, true],
       ["soiree", false, true],
+    ]);
+  });
+
+  it("lets the administrators give a moment a short name for the reply", () => {
+    const act = vi.fn().mockResolvedValue(true);
+    render(<ProgrammeManager data={management} act={act} busy={false} />);
+    // The name is asked only where a reply is.
+    expect(screen.queryByLabelText("Nom de ce choix dans la réponse des invités")).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Demander une réponse aux invités/ }));
+    const name = screen.getByLabelText("Nom de ce choix dans la réponse des invités");
+    // Left empty, the title is what guests will tick.
+    expect(name).toHaveAttribute("placeholder", "Un grand OUI");
+    fireEvent.change(name, { target: { value: "Église" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer le programme" }));
+    const sent = act.mock.calls[0]?.[0] as {
+      moments: { id: string; rsvp: boolean; replyName: Record<string, string> }[];
+    };
+    expect(sent.moments.map((m) => [m.id, m.rsvp, m.replyName])).toEqual([
+      ["ceremonie", true, { fr: "Église" }],
+      ["cocktail", false, {}],
+      ["diner", false, {}],
+      ["tiramisu", false, {}],
+      ["soiree", false, {}],
     ]);
   });
 

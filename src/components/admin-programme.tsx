@@ -27,6 +27,7 @@ import {
   programmeImageLimit,
   programmeLimit,
   readProgramme,
+  replyNameLimit,
   sortProgramme,
   type ProgrammeMoment,
 } from "@/lib/programme";
@@ -387,6 +388,26 @@ export function ProgrammeManager({
                 Demander une réponse aux invités pour ce moment (« je serai là » ou « je ne pourrai
                 pas venir »)
               </label>
+              {moment.rsvp && (
+                <div className="ms-7 max-w-md">
+                  <Field label="Nom de ce choix dans la réponse des invités">
+                    <Input
+                      dir={direction}
+                      value={moment.replyName[locale] ?? ""}
+                      maxLength={replyNameLimit}
+                      placeholder={guestText(moment.title, locale, "fr")}
+                      onChange={(e) =>
+                        change({ replyName: { ...moment.replyName, [locale]: e.target.value } })
+                      }
+                    />
+                  </Field>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Un nom court, par exemple « Repas » : c’est lui que l’invité coche s’il ne vient
+                    qu’à une partie. Vide, le titre du moment est repris. Il suit la langue choisie
+                    plus haut ; une langue vide reprend le français.
+                  </p>
+                </div>
+              )}
               {moment.rsvp && (
                 <label className="ms-7 flex items-center gap-3 text-sm">
                   <Checkbox

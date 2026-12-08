@@ -1,8 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
+import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { guestCopy } from "@/lib/guest-copy";
-import { insidePlan, seatLayout, tablePositions } from "@/lib/wedding-rules";
+import { planSpot, seatLayout, tablePositions } from "@/lib/wedding-rules";
 import type { InvitationData } from "@/lib/wedding.functions";
 import type { WeddingLocale } from "@/lib/wedding-copy";
 
@@ -13,8 +23,26 @@ export type SeatingData = {
   settings: Pick<InvitationData["settings"], "seatingPublished" | "seatingDate"> & {
     // Absent from a plan saved on the device before places were chosen one by one.
     seatPositions?: Record<string, number>;
+    // Absent from a plan saved on the device before the venue's picture existed.
+    seatingPlan?: VenuePlan;
   };
 };
+
+/** The venue behind the tables: its picture, its proportions, and how large tables are drawn. */
+export type VenuePlan = {
+  imageUrl: string;
+  ratio: number;
+  tableScale: number;
+  spots: Record<string, { x: number; y: number }>;
+};
+const plainPlan: VenuePlan = { imageUrl: "", ratio: 0, tableScale: 1, spots: {} };
+/** Tables are drawn at their usual size on a plan this wide, and follow its width from there. */
+const planBase = 1000;
+/** The width a small screen opens the plan at, so that names and places can be read and pressed. */
+const comfortable = 880;
+/** Below this width the whole plan is too small to use, and it opens closer. */
+const narrow = 700;
+const zoomRange = [1, 6] as const;
 
 type Table = SeatingData["tables"][number];
 type Seat = SeatingData["seats"][number];
@@ -50,6 +78,8 @@ export function FloorPlan({
   label,
   freeLabel,
   placeLabel,
+  plan: venue = plainPlan,
+  zoomLabels,
 }: {
   tables: Table[];
   seats: Seat[];
@@ -64,8 +94,17 @@ export function FloorPlan({
   label: string;
   freeLabel: string;
   placeLabel: string;
+  plan?: VenuePlan;
+  zoomLabels: { in: string; out: string; fit: string };
 }) {
   const placed = useMemo(() => tablePositions(tables), [tables]);
+  // 1 shows the whole plan; more is a closer look, moved around by scrolling.
+  const [zoom, setZoom] = useState(1);
+  // How wide the plan is drawn, against the width tables were designed for.
+  const [unit, setUnit] = useState(1);
+  const [ready, setReady] = useState(false);
+  const centre = useRef<{ x: number; y: number } | null>(null);
+  const scale = unit * venue.tableScale;
   const [moved, setMoved] = useState<Record<string, { x: number; y: number }>>({});
   const scroller = useRef<HTMLDivElement>(null);
   const plan = useRef<HTMLDivElement>(null);
@@ -87,19 +126,73 @@ export function FloorPlan({
     },
     [],
   );
-  // On a phone the room is wider than the screen: open it on the group's first table.
+  // Tables follow the width of the plan: zooming in enlarges them with the rooms.
   useEffect(() => {
+    const sheet = plan.current;
+    if (!sheet) return;
+    const measure = () => {
+      if (sheet.clientWidth) setUnit(sheet.clientWidth / planBase);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(sheet);
+    return () => watcher.disconnect();
+  }, []);
+  // On a small screen the whole plan would be too small to read: it opens closer.
+  useEffect(() => {
+    const width = plan.current?.clientWidth ?? 0;
+    if (width && width < narrow) setZoom(Math.min(zoomRange[1], comfortable / width));
+    setReady(true);
+  }, []);
+  // A closer plan is wider than its frame: it opens on the group's first table.
+  useLayoutEffect(() => {
     const box = scroller.current;
     const first = box?.querySelector<HTMLElement>('.floor-table[data-own="true"]');
-    if (box && first) box.scrollLeft = first.offsetLeft - box.clientWidth / 2;
-  }, [ownGroupId, saved]);
+    if (!ready || !box || !first) return;
+    box.scrollLeft = first.offsetLeft - box.clientWidth / 2;
+    box.scrollTop = first.offsetTop - box.clientHeight / 2;
+  }, [ready, ownGroupId, saved]);
+  // Zooming keeps what was in the middle of the frame in the middle.
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    const kept = centre.current;
+    centre.current = null;
+    if (!box || !kept) return;
+    box.scrollLeft = kept.x * box.scrollWidth - box.clientWidth / 2;
+    box.scrollTop = kept.y * box.scrollHeight - box.clientHeight / 2;
+  }, [zoom]);
+  function zoomTo(next: (current: number) => number) {
+    const box = scroller.current;
+    if (box?.scrollWidth && box.scrollHeight)
+      centre.current = {
+        x: (box.scrollLeft + box.clientWidth / 2) / box.scrollWidth,
+        y: (box.scrollTop + box.clientHeight / 2) / box.scrollHeight,
+      };
+    setZoom((current) =>
+      Math.min(zoomRange[1], Math.max(zoomRange[0], Math.round(next(current) * 100) / 100)),
+    );
+  }
+  // Ctrl + wheel, or a pinch on a trackpad, zooms the plan instead of the page.
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      zoomTo((current) => current * (event.deltaY < 0 ? 1.15 : 1 / 1.15));
+    };
+    box.addEventListener("wheel", onWheel, { passive: false });
+    return () => box.removeEventListener("wheel", onWheel);
+  }, []);
 
-  const spotOf = (id: string) => moved[id] ?? placed.find((p) => p.id === id) ?? { x: 50, y: 50 };
+  const spotOf = (id: string) =>
+    moved[id] ?? venue.spots[id] ?? placed.find((p) => p.id === id) ?? { x: 50, y: 50 };
 
   function pointerSpot(event: PointerEvent, from: NonNullable<typeof drag.current>) {
     const box = plan.current?.getBoundingClientRect();
     if (!box || !box.width || !box.height) return from.origin;
-    return insidePlan(
+    return planSpot(
       from.origin.x + ((event.clientX - from.startX) / box.width) * 100,
       from.origin.y + ((event.clientY - from.startY) / box.height) * 100,
     );
@@ -112,130 +205,196 @@ export function FloorPlan({
     if (!step) return;
     event.preventDefault();
     const now = spotOf(id);
-    const next = insidePlan(now.x + (step[0] ?? 0), now.y + (step[1] ?? 0));
+    // Half a hundredth of the plan per press: fine enough to line a table up inside a room.
+    const next = planSpot(now.x + (step[0] ?? 0) / 2, now.y + (step[1] ?? 0) / 2);
     setMoved((all) => ({ ...all, [id]: next }));
     // Saved once the keys rest, not at every step.
     if (keyTimer.current) clearTimeout(keyTimer.current);
     keyTimer.current = setTimeout(() => void onMove(id, next.x, next.y), 600);
   }
 
+  const pickedTable = picked ? tables.find((t) => t.id === picked.tableId) : undefined;
+  const pickedSpot = pickedTable ? spotOf(pickedTable.id) : null;
+  const pickedSeats = pickedTable
+    ? seatLayout(
+        pickedTable.capacity,
+        seats.filter((s) => s.table_id === pickedTable.id),
+        positions,
+      )
+    : [];
+  const pickedAngle =
+    picked && pickedTable ? (picked.index / pickedTable.capacity) * 2 * Math.PI - Math.PI / 2 : 0;
+  const pickedRing = pickedTable ? tableSize(pickedTable.capacity).ring * scale : 0;
+
   return (
-    <div className="floor-plan-scroll" ref={scroller}>
-      <div className="floor-plan" role="group" aria-label={label} ref={plan}>
-        {tables.map((table) => {
-          const spot = spotOf(table.id);
-          const seated = seats.filter((s) => s.table_id === table.id);
-          const layout = seatLayout(table.capacity, seated, positions);
-          const own = seated.some((s) => s.group_id === ownGroupId);
-          const { ring, disc } = tableSize(table.capacity);
-          const pickedHere = picked?.tableId === table.id ? picked.index : -1;
-          return (
-            <div
-              key={table.id}
-              id={`plan-${table.id}`}
-              className="floor-table"
-              data-own={own}
-              data-selected={selected === table.id}
-              style={{ left: `${spot.x}%`, top: `${spot.y}%` }}
-            >
-              <button
-                type="button"
-                className="floor-table-disc"
-                data-movable={!!onMove}
-                aria-pressed={selected === table.id}
-                aria-label={`${table.name}, ${seated.length}/${table.capacity}`}
-                style={{ width: disc, height: disc }}
-                onClick={() => {
-                  if (dragged.current) {
-                    dragged.current = false;
-                    return;
-                  }
-                  onTable(table.id);
-                }}
-                onKeyDown={(event) => moveWithKeys(event, table.id)}
-                onPointerDown={(event) => {
-                  if (!onMove || event.button !== 0) return;
-                  drag.current = {
-                    id: table.id,
-                    startX: event.clientX,
-                    startY: event.clientY,
-                    origin: spot,
-                    active: false,
-                  };
-                  event.currentTarget.setPointerCapture?.(event.pointerId);
-                }}
-                onPointerMove={(event) => {
-                  const current = drag.current;
-                  if (!current) return;
-                  const far =
-                    Math.hypot(event.clientX - current.startX, event.clientY - current.startY) > 5;
-                  if (!current.active && !far) return;
-                  current.active = true;
-                  setMoved((all) => ({ ...all, [current.id]: pointerSpot(event, current) }));
-                }}
-                onPointerUp={(event) => {
-                  const current = drag.current;
-                  drag.current = null;
-                  if (!current?.active || !onMove) return;
-                  // The press that ends a move is not a press on the table.
-                  dragged.current = true;
-                  const next = pointerSpot(event, current);
-                  setMoved((all) => ({ ...all, [current.id]: next }));
-                  void onMove(current.id, next.x, next.y);
-                }}
-                onPointerCancel={() => {
-                  drag.current = null;
-                }}
+    <div className="floor-plan-frame">
+      <div className="floor-zoom" role="group" aria-label={label}>
+        <Button
+          type="button"
+          size="icon"
+          variant="outline"
+          aria-label={zoomLabels.out}
+          title={zoomLabels.out}
+          disabled={zoom <= zoomRange[0]}
+          onClick={() => zoomTo((current) => current / 1.3)}
+        >
+          <ZoomOut />
+        </Button>
+        <span className="floor-zoom-value" aria-live="polite">
+          {Math.round(zoom * 100)} %
+        </span>
+        <Button
+          type="button"
+          size="icon"
+          variant="outline"
+          aria-label={zoomLabels.in}
+          title={zoomLabels.in}
+          disabled={zoom >= zoomRange[1]}
+          onClick={() => zoomTo((current) => current * 1.3)}
+        >
+          <ZoomIn />
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={zoom === zoomRange[0]}
+          onClick={() => zoomTo(() => zoomRange[0])}
+        >
+          <Maximize2 />
+          {zoomLabels.fit}
+        </Button>
+      </div>
+      <div className="floor-plan-scroll" ref={scroller}>
+        <div
+          className="floor-plan"
+          role="group"
+          aria-label={label}
+          ref={plan}
+          data-venue={!!venue.imageUrl}
+          style={
+            {
+              "--floor-zoom": zoom,
+              "--floor-scale": scale,
+              ...(venue.imageUrl && venue.ratio ? { "--floor-ratio": venue.ratio } : {}),
+            } as CSSProperties
+          }
+        >
+          {venue.imageUrl && (
+            <img className="floor-plan-art" src={venue.imageUrl} alt="" draggable={false} />
+          )}
+          {tables.map((table) => {
+            const spot = spotOf(table.id);
+            const seated = seats.filter((s) => s.table_id === table.id);
+            const layout = seatLayout(table.capacity, seated, positions);
+            const own = seated.some((s) => s.group_id === ownGroupId);
+            const { ring, disc } = tableSize(table.capacity);
+            const pickedHere = picked?.tableId === table.id ? picked.index : -1;
+            return (
+              <div
+                key={table.id}
+                id={`plan-${table.id}`}
+                className="floor-table"
+                data-own={own}
+                data-selected={selected === table.id}
+                style={{ left: `${spot.x}%`, top: `${spot.y}%` }}
               >
-                <span className="floor-table-name">{table.name}</span>
-                <span className="floor-table-count">
-                  {seated.length}/{table.capacity}
-                </span>
-              </button>
-              {layout.map((occupant, index) => {
-                const angle = (index / table.capacity) * 2 * Math.PI - Math.PI / 2;
-                const left = Math.round(Math.cos(angle) * ring);
-                const top = Math.round(Math.sin(angle) * ring);
-                const name = occupant
-                  ? `${occupant.guest_name} — ${table.name}`
-                  : `${freeLabel} — ${table.name}, ${placeLabel} ${index + 1}`;
-                return (
-                  <button
-                    key={index}
-                    type="button"
-                    className="floor-seat"
-                    data-state={
-                      !occupant ? "free" : occupant.group_id === ownGroupId ? "own" : "taken"
+                <button
+                  type="button"
+                  className="floor-table-disc"
+                  data-movable={!!onMove}
+                  aria-pressed={selected === table.id}
+                  aria-label={`${table.name}, ${seated.length}/${table.capacity}`}
+                  style={{ width: disc, height: disc }}
+                  onClick={() => {
+                    if (dragged.current) {
+                      dragged.current = false;
+                      return;
                     }
-                    data-found={!!occupant && occupant.guest_id === foundGuestId}
-                    aria-pressed={pickedHere === index}
-                    aria-label={name}
-                    title={name}
-                    style={{ left, top }}
-                    onClick={() => onSeat(table.id, index, occupant)}
-                  />
-                );
-              })}
-              {pickedHere >= 0 && pickedHere < layout.length && (
-                <span
-                  className="floor-bubble"
-                  data-below={spot.y < 30}
-                  data-edge={spot.x < 22 ? "start" : spot.x > 78 ? "end" : "middle"}
-                  style={{
-                    left: Math.round(
-                      Math.cos((pickedHere / table.capacity) * 2 * Math.PI - Math.PI / 2) * ring,
-                    ),
-                    top: Math.round(
-                      Math.sin((pickedHere / table.capacity) * 2 * Math.PI - Math.PI / 2) * ring,
-                    ),
+                    onTable(table.id);
+                  }}
+                  onKeyDown={(event) => moveWithKeys(event, table.id)}
+                  onPointerDown={(event) => {
+                    if (!onMove || event.button !== 0) return;
+                    drag.current = {
+                      id: table.id,
+                      startX: event.clientX,
+                      startY: event.clientY,
+                      origin: spot,
+                      active: false,
+                    };
+                    event.currentTarget.setPointerCapture?.(event.pointerId);
+                  }}
+                  onPointerMove={(event) => {
+                    const current = drag.current;
+                    if (!current) return;
+                    const far =
+                      Math.hypot(event.clientX - current.startX, event.clientY - current.startY) >
+                      5;
+                    if (!current.active && !far) return;
+                    current.active = true;
+                    setMoved((all) => ({ ...all, [current.id]: pointerSpot(event, current) }));
+                  }}
+                  onPointerUp={(event) => {
+                    const current = drag.current;
+                    drag.current = null;
+                    if (!current?.active || !onMove) return;
+                    // The press that ends a move is not a press on the table.
+                    dragged.current = true;
+                    const next = pointerSpot(event, current);
+                    setMoved((all) => ({ ...all, [current.id]: next }));
+                    void onMove(current.id, next.x, next.y);
+                  }}
+                  onPointerCancel={() => {
+                    drag.current = null;
                   }}
                 >
-                  {layout[pickedHere]?.guest_name ?? freeLabel}
-                </span>
-              )}
-            </div>
-          );
-        })}
+                  <span className="floor-table-name">{table.name}</span>
+                  <span className="floor-table-count">
+                    {seated.length}/{table.capacity}
+                  </span>
+                </button>
+                {layout.map((occupant, index) => {
+                  const angle = (index / table.capacity) * 2 * Math.PI - Math.PI / 2;
+                  const left = Math.round(Math.cos(angle) * ring);
+                  const top = Math.round(Math.sin(angle) * ring);
+                  const name = occupant
+                    ? `${occupant.guest_name} — ${table.name}`
+                    : `${freeLabel} — ${table.name}, ${placeLabel} ${index + 1}`;
+                  return (
+                    <button
+                      key={index}
+                      type="button"
+                      className="floor-seat"
+                      data-state={
+                        !occupant ? "free" : occupant.group_id === ownGroupId ? "own" : "taken"
+                      }
+                      data-found={!!occupant && occupant.guest_id === foundGuestId}
+                      aria-pressed={pickedHere === index}
+                      aria-label={name}
+                      title={name}
+                      style={{ left, top }}
+                      onClick={() => onSeat(table.id, index, occupant)}
+                    />
+                  );
+                })}
+              </div>
+            );
+          })}
+          {/* The name of the place pressed, on the plan itself so that it keeps its size whatever the zoom. */}
+          {picked && pickedSpot && picked.index < pickedSeats.length && (
+            <span
+              className="floor-bubble"
+              data-below={pickedSpot.y < 30}
+              data-edge={pickedSpot.x < 22 ? "start" : pickedSpot.x > 78 ? "end" : "middle"}
+              style={{
+                left: `calc(${pickedSpot.x}% + ${Math.round(Math.cos(pickedAngle) * pickedRing)}px)`,
+                top: `calc(${pickedSpot.y}% + ${Math.round(Math.sin(pickedAngle) * pickedRing)}px)`,
+              }}
+            >
+              {pickedSeats[picked.index]?.guest_name ?? freeLabel}
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -390,6 +549,8 @@ export function Seating({ data, locale }: { data: SeatingData; locale: WeddingLo
             label={copy.allTables}
             freeLabel={copy.seatFree}
             placeLabel={copy.place}
+            plan={data.settings.seatingPlan ?? plainPlan}
+            zoomLabels={{ in: copy.zoomIn, out: copy.zoomOut, fit: copy.zoomFit }}
           />
           {chosen && (
             <div className="floor-detail" role="status">

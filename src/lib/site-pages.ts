@@ -54,7 +54,7 @@ export const shortTextLimit = 300;
 
 const locales: WeddingLocale[] = ["fr", "en", "ar", "ar-Latn"];
 const idPattern = /^[A-Za-z0-9-]{1,40}$/;
-const filePattern = /^(programme|travel|dresscode)\/[0-9a-f-]{36}$/;
+const filePattern = /^(programme|travel|dresscode|seating)\/[0-9a-f-]{36}$/;
 
 /** A picture imported by the administrators, kept in the private storage. */
 export const isSiteFile = (value: string) => filePattern.test(value);

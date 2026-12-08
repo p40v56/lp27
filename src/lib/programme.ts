@@ -27,6 +27,8 @@ export type ProgrammeMoment = {
   published: boolean;
   /** Guests are asked whether they will attend this moment. */
   rsvp: boolean;
+  /** How this moment is called among the choices of the reply ("Dinner"); empty for its title. */
+  replyName: LocalText;
   /** With the reply, guests choose their dish. */
   meal: boolean;
   /** The dancing: the song promise is offered only to guests who come to this moment. */
@@ -39,6 +41,7 @@ export type ProgrammeMoment = {
 
 export const programmeLimit = 30;
 export const momentTitleLimit = 120;
+export const replyNameLimit = 40;
 export const momentBodyLimit = 1000;
 export const momentAddressLimit = 300;
 export const programmeImageLimit = 5 * 1024 * 1024;
@@ -79,6 +82,7 @@ export const defaultProgramme: ProgrammeMoment[] = [
     address: "",
     published: true,
     rsvp: false,
+    replyName: {},
     meal: true,
     dance: false,
     calendar: false,
@@ -99,6 +103,7 @@ export const defaultProgramme: ProgrammeMoment[] = [
     address: "",
     published: true,
     rsvp: false,
+    replyName: {},
     meal: true,
     dance: false,
     calendar: false,
@@ -124,6 +129,7 @@ export const defaultProgramme: ProgrammeMoment[] = [
     address: "",
     published: true,
     rsvp: false,
+    replyName: {},
     meal: true,
     dance: false,
     calendar: false,
@@ -149,6 +155,7 @@ export const defaultProgramme: ProgrammeMoment[] = [
     address: "",
     published: true,
     rsvp: false,
+    replyName: {},
     meal: true,
     dance: false,
     calendar: false,
@@ -174,6 +181,7 @@ export const defaultProgramme: ProgrammeMoment[] = [
     address: "",
     published: true,
     rsvp: false,
+    replyName: {},
     meal: true,
     dance: true,
     calendar: false,
@@ -224,6 +232,7 @@ export function readProgramme(values: unknown): ProgrammeMoment[] {
       address: read("address").trim().slice(0, momentAddressLimit),
       published: Reflect.get(raw, "published") !== false,
       rsvp: Reflect.get(raw, "rsvp") === true,
+      replyName: localText(Reflect.get(raw, "replyName"), replyNameLimit),
       meal: Reflect.get(raw, "meal") !== false,
       // A programme saved before this choice existed keeps the proposed dance party as the dancing.
       dance:
@@ -274,9 +283,16 @@ export function emptyMoment(id: string): ProgrammeMoment {
     address: "",
     published: true,
     rsvp: false,
+    replyName: {},
     meal: true,
     dance: false,
     calendar: false,
     eventId: "",
   };
+}
+
+/** What a moment is called among the choices of the reply: its own short name, or its title. */
+export function replyLabel(moment: Pick<ProgrammeMoment, "title" | "replyName">): LocalText {
+  const own = Object.entries(moment.replyName).filter(([, text]) => text.trim());
+  return own.length ? (Object.fromEntries(own) as LocalText) : moment.title;
 }

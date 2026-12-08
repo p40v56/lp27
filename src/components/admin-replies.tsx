@@ -242,7 +242,7 @@ const recordLabels: Record<string, string> = {
   invitation_recipients: "Destinataire",
   wedding_events: "Événement",
   wedding_settings: "Réglages",
-  wedding_sections: "Contenu",
+  wedding_sections: "Autres pages",
   wedding_tables: "Table",
   wedding_seats: "Placement",
   wedding_photos: "Photo",
