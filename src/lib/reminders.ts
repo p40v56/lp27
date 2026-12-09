@@ -79,7 +79,26 @@ export function recipientGuests<
 }
 
 export function reminderPlan(input: ReminderInput): ReminderRow[] {
+  return reminderReach(input).rows;
+}
+
+/**
+ * The same plan, with how each person meant is reached: written to at an
+ * address or number of their own (direct), said by name to the first recipient
+ * of their group (relayed), or out of reach because the group has nobody to
+ * write to through the channels asked for (unreachable). People are given by
+ * their id.
+ */
+export function reminderReach(input: ReminderInput): {
+  rows: ReminderRow[];
+  direct: string[];
+  relayed: string[];
+  unreachable: string[];
+} {
   const rows: ReminderRow[] = [];
+  const direct: string[] = [];
+  const relayed: string[] = [];
+  const lost: string[] = [];
   const wants = (channel: Channel) => input.channels.includes(channel);
   for (const { groupId, guestIds, places } of input.missing) {
     const members = input.guests.filter((g) => g.group_id === groupId);
@@ -153,7 +172,8 @@ export function reminderPlan(input: ReminderInput): ReminderRow[] {
         );
         reached = true;
       }
-      if (!reached) unreachable.push(guestId);
+      if (reached) direct.push(guestId);
+      else unreachable.push(guestId);
     }
 
     const tidy = (value: string | null | undefined) => (value ?? "").replace(/\s+/g, " ").trim();
@@ -218,6 +238,7 @@ export function reminderPlan(input: ReminderInput): ReminderRow[] {
             ]
           : []),
       ];
+      (ways.length ? relayed : lost).push(...unreachable);
       // The referent's own name never appears in their own message.
       const others = unreachable
         .filter((id) => id !== self?.id)
@@ -241,8 +262,8 @@ export function reminderPlan(input: ReminderInput): ReminderRow[] {
           },
         });
       }
-    }
+    } else lost.push(...unreachable);
     rows.push(...written.values());
   }
-  return rows;
+  return { rows, direct, relayed, unreachable: lost };
 }

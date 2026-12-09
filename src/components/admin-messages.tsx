@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -6,8 +6,10 @@ import {
   Check,
   Eye,
   History,
+  MailCheck,
   MessageCircle,
   PenLine,
+  Repeat,
   RotateCcw,
   Send,
   X,
@@ -26,14 +28,48 @@ import {
   prepareMessage,
   retrySend,
   scheduleSend,
+  sendMessageTest,
   startSend,
   type ManagementData,
 } from "@/lib/wedding.functions";
 import { readSettings } from "@/lib/wedding-settings";
-import { mailLink, readSendKind, whatsappLink, type LinkPage } from "@/lib/mail";
+import {
+  awaitingLine,
+  concernsLine,
+  mailFrame,
+  mailLink,
+  readAwaiting,
+  readSendKind,
+  weddingOf,
+  whatsappLink,
+  type LinkPage,
+} from "@/lib/mail";
+import {
+  audienceKind,
+  audiencePeople,
+  audienceReach,
+  audienceSummary,
+  destinationLocale,
+  everyone,
+  languageWord,
+  messageLocales,
+  readStoredMessage,
+  replyFilters,
+  sendText,
+  seriesDates,
+  seriesDays,
+  textFor,
+  writtenLocales,
+  type Audience,
+  type MessageTexts,
+  type ReplyFilter,
+} from "@/lib/message-spec";
+import { goalNames, goalStarts, messageGoals, type MessageGoal } from "@/lib/message-templates";
+import { guestText } from "@/lib/wedding-rules";
+import { localeDirection, type WeddingLocale } from "@/lib/wedding-copy";
 
-export type MessageKind = "announcement" | "reminder" | "invitation" | "seating";
-export type MessagePreset = { kind: MessageKind; groups: string[]; subject: string; body: string };
+/** What another page asks this one to start from: a goal, and the people already picked. */
+export type MessagePreset = { goal: MessageGoal; audience?: Partial<Audience> };
 
 const statusLabels: Record<string, string> = {
   dry_run: "Simulé",
@@ -43,14 +79,8 @@ const statusLabels: Record<string, string> = {
   failed: "Échec",
   skipped: "Non envoyé",
 };
-const languageNames: Record<string, string> = {
-  fr: "français",
-  en: "anglais",
-  ar: "arabe",
-  "ar-Latn": "libanais latin",
-};
 const manualWhatsApp = "WhatsApp : envoi à la main";
-/** The pages a message's link can open, as the administrators know them. */
+/** The pages a message's button can open, as the administrators know them. */
 const pageNames: { value: LinkPage; label: string }[] = [
   { value: "card", label: "Le faire-part" },
   { value: "itinerary", label: "Le programme" },
@@ -61,9 +91,26 @@ const pageNames: { value: LinkPage; label: string }[] = [
   { value: "seating", label: "Trouver ma table" },
   { value: "photos", label: "Anecdote" },
 ];
+const pageName = (page: LinkPage) => pageNames.find((p) => p.value === page)?.label ?? "";
+const replyNames: Record<ReplyFilter, string> = {
+  any: "Peu importe la réponse",
+  missing: "Réponse manquante",
+  answered: "Réponse complète",
+  coming: "Viennent (au moins un moment)",
+  notComing: "Ne viennent pas",
+};
 const channelNames: Record<string, string> = { email: "E-mail", whatsapp: "WhatsApp" };
+const tabNames: Record<WeddingLocale, string> = {
+  fr: "Français",
+  en: "Anglais",
+  ar: "Arabe",
+  "ar-Latn": "Libanais latin",
+};
+// "No moment in particular" and "every language": a choice cannot be empty.
+const any = "all";
 const when = (instant: string) =>
   new Date(instant).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
+const plain = (value: string) => value.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 /** The composer stands in a frame on its page, and bare inside a dialog that already names it. */
 function Frame({
@@ -86,43 +133,165 @@ function Frame({
   );
 }
 
+/** One step of the composer: its number, its name, one line saying what is decided there. */
+function Step({
+  number,
+  title,
+  note,
+  children,
+}: {
+  number: number;
+  title: string;
+  note?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="message-step" aria-label={title}>
+      <header>
+        <span className="message-step-number" aria-hidden="true">
+          {number}
+        </span>
+        <h4>{title}</h4>
+      </header>
+      {note && <p className="message-step-note">{note}</p>}
+      {children}
+    </section>
+  );
+}
+
+/** Something the site writes by itself, shown as such so that nobody types it twice. */
+function Auto({ children, note = "ajouté par le site" }: { children: ReactNode; note?: string }) {
+  return (
+    <div className="mail-auto">
+      {children}
+      <span className="mail-auto-tag">{note}</span>
+    </div>
+  );
+}
+
 /**
- * Composes a message, shows the exact recipients and text before anything
- * leaves, then keeps it as a simulation, really sends it a few messages at a
- * time with the count shown as it goes, or programmes it for a later time.
- * WhatsApp leaves on its own once its template is set up and switched on;
- * until then it is written by hand: a link opens the chat with the text ready.
- * A reminder is written to each person who still owes an answer; the link of
- * every message opens the page it is about.
+ * Composes a message in four steps: what it is for, who receives it, what it
+ * says in each language and which page its button opens, then how it leaves.
+ * The people reached are counted while the message is written; the exact
+ * destinations and words are shown before anything leaves. A message is then
+ * kept as a simulation, really sent a few at a time, programmed for later, or,
+ * for a reminder, programmed several times before the reply deadline.
  */
 export function MessageManager({ data, preset }: { data: ManagementData; preset?: MessagePreset }) {
   const prepare = useServerFn(prepareMessage);
-  const cache = useQueryClient();
-  const [groups, setGroups] = useState<string[]>(preset?.groups ?? []);
-  const [kind, setKind] = useState<MessageKind>(preset?.kind ?? "announcement");
-  // The page an announcement's link opens; the other kinds each have their own.
-  const [chosenPage, setChosenPage] = useState<LinkPage>("card");
-  const page = kind === "announcement" ? chosenPage : readSendKind(kind).page;
-  const [subject, setSubject] = useState(preset?.subject ?? "");
-  const [body, setBody] = useState(preset?.body ?? "");
-  const [channels, setChannels] = useState<("email" | "whatsapp")[]>(["email", "whatsapp"]);
-  const [preview, setPreview] = useState<Awaited<ReturnType<typeof prepare>> | null>(null);
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
   const begin = useServerFn(startSend);
   const carryOn = useServerFn(continueSend);
   const again = useServerFn(retrySend);
   const later = useServerFn(scheduleSend);
   const cancel = useServerFn(cancelScheduledSend);
-  // The date and time, on this device's clock, a message is programmed for.
-  const [at, setAt] = useState("");
-  // While messages are leaving: how many are done, out of how many.
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const tryOut = useServerFn(sendMessageTest);
+  const cache = useQueryClient();
   const settings = readSettings(data.settings);
+  const main = settings.defaultLanguage;
   const live = settings.sendingEnabled && settings.senderVerified;
   const whatsappAuto =
     settings.whatsappEnabled && settings.whatsappVerified && !!settings.whatsappTemplate;
-  const languages = [...new Set(data.groups.map((g) => g.preferred_language))];
+
+  const [goal, setGoal] = useState<MessageGoal>(preset?.goal ?? "inform");
+  const [audience, setAudience] = useState<Audience>({
+    ...everyone,
+    reply: goalStarts[preset?.goal ?? "inform"].reply,
+    ...preset?.audience,
+  });
+  const [page, setPage] = useState<LinkPage>(goalStarts[preset?.goal ?? "inform"].page);
+  const [texts, setTexts] = useState<MessageTexts>(goalStarts[preset?.goal ?? "inform"].texts);
+  const [tab, setTab] = useState<WeddingLocale>(main);
+  const [channels, setChannels] = useState<("email" | "whatsapp")[]>(["email", "whatsapp"]);
+  const [groupSearch, setGroupSearch] = useState("");
+  const [guestSearch, setGuestSearch] = useState("");
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof prepare>> | null>(null);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  // The date and time, on this device's clock, a message is programmed for.
+  const [at, setAt] = useState("");
+  // A series of reminders: how many days before the deadline, and at what time.
+  const [seriesText, setSeriesText] = useState("30, 14, 7");
+  const [seriesTime, setSeriesTime] = useState("10:00");
+  // While messages are leaving: how many are done, out of how many.
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+
+  const events = data.events.filter((e) => e.published);
+  const eventName = (id: string) => guestText(data.events.find((e) => e.id === id)?.name, "fr");
+  const groupName = (id: string) => data.groups.find((g) => g.id === id)?.display_name ?? "";
+  const guestName = (id: string) => data.guests.find((g) => g.id === id)?.name ?? "";
+  const reminder = audienceKind(audience) === "reminder";
+
+  // Who the message reaches, counted here the way the server will work it out.
+  const places = useMemo(
+    () => ({
+      recipients: data.recipients.filter((r) => !r.revoked_at),
+      contacts: data.contacts,
+      guests: data.guests,
+      groups: data.groups,
+    }),
+    [data],
+  );
+  const reach = useMemo(
+    () =>
+      audienceReach(
+        audiencePeople(audience, {
+          groups: data.groups,
+          guests: data.guests,
+          events: data.events.filter((e) => e.published),
+          eligibility: data.eligibility,
+          responses: data.responses,
+          slots: data.slots,
+        }),
+        { channels, recipients: places.recipients, guests: data.guests, contacts: data.contacts },
+      ),
+    [audience, channels, data, places],
+  );
+  const localeOf = (row: { channel: string; destination: string }) =>
+    destinationLocale(row.channel, row.destination, places, main);
+  const readers = (locale: WeddingLocale) =>
+    reach.rows.filter((row) => localeOf(row) === locale).length;
+  // A language has its tab when someone reads it, when it is the main one, or once it is written.
+  const tabs = messageLocales.filter(
+    (locale) => locale === main || readers(locale) > 0 || !!texts[locale]?.body.trim(),
+  );
+  const shown = tabs.includes(tab) ? tab : main;
+  const current = texts[shown] ?? { subject: "", body: "" };
+  const write = (change: Partial<{ subject: string; body: string }>) =>
+    setTexts((old) => ({ ...old, [shown]: { subject: "", body: "", ...old[shown], ...change } }));
+  const kept: MessageTexts = {};
+  for (const locale of writtenLocales(texts)) {
+    const text = texts[locale];
+    if (text) kept[locale] = text;
+  }
+  const input = { audience, texts: kept, channels, page };
+
+  /** A goal sets who, which page and a first text; a text already changed by hand is kept. */
+  function chooseGoal(next: MessageGoal) {
+    const before = goalStarts[goal].texts;
+    const untouched = messageLocales.every(
+      (locale) =>
+        (texts[locale]?.subject ?? "") === (before[locale]?.subject ?? "") &&
+        (texts[locale]?.body ?? "") === (before[locale]?.body ?? ""),
+    );
+    setGoal(next);
+    setPage(goalStarts[next].page);
+    setAudience((old) => ({ ...old, reply: goalStarts[next].reply }));
+    if (untouched) setTexts(goalStarts[next].texts);
+  }
+
+  // What still keeps the message from being checked; empty when it is ready.
+  const problem = !channels.length
+    ? "Cochez au moins un canal."
+    : audience.scope === "groups" && !audience.groups.length
+      ? "Cochez au moins un groupe."
+      : audience.scope === "guests" && !audience.guests.length
+        ? "Cochez au moins une personne."
+        : !writtenLocales(texts).length
+          ? "Écrivez le texte dans au moins une langue."
+          : channels.includes("email") && !textFor(texts, main, main).subject
+            ? "Indiquez l’objet de l’e-mail."
+            : "";
+
   // What a hand-written WhatsApp message says: the text, then the way to the page meant.
   // (Written by hand, it carries no personal link: its reader signs in.)
   const whatsappText = (text: string, to: LinkPage = page) =>
@@ -175,7 +344,7 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
     setBusy(true);
     setMessage("");
     try {
-      const started = await begin({ data: { groups, subject, body, channels, kind, page } });
+      const started = await begin({ data: input });
       setPreview(null);
       await run(started.sendId, started.queued);
     } catch (e) {
@@ -184,6 +353,8 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
       setBusy(false);
     }
   }
+  const jobWarning =
+    " Attention : la tâche planifiée du projet n’est pas encore en place ; sans elle, rien ne partira.";
   /** Keeps the message for the chosen time; the scheduled job sends it then. */
   async function schedule() {
     const instant = new Date(at);
@@ -191,30 +362,59 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
     setBusy(true);
     setMessage("");
     try {
-      const kept = await later({
-        data: {
-          groups,
-          subject,
-          body,
-          channels,
-          kind,
-          page,
-          at: instant.toISOString(),
-          origin: window.location.origin,
-        },
+      const saved = await later({
+        data: { ...input, at: instant.toISOString(), origin: window.location.origin },
       });
       setPreview(null);
       setAt("");
       await cache.invalidateQueries({ queryKey: ["wedding-management"] });
       setMessage(
         `Message programmé pour le ${when(instant.toISOString())}. Ses destinataires seront établis à ce moment-là.` +
-          (kept.jobReady
-            ? ""
-            : " Attention : la tâche planifiée du projet n’est pas encore en place ; sans elle, rien ne partira."),
+          (saved.jobReady ? "" : jobWarning),
       );
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Programmation impossible.");
     } finally {
+      setBusy(false);
+    }
+  }
+  /** Programmes the same reminder several times before the reply deadline. */
+  async function scheduleSeries() {
+    const { dates, past } = seriesDates(
+      settings.rsvpDeadline,
+      seriesDays(seriesText),
+      seriesTime,
+      new Date(),
+    );
+    if (!dates.length) {
+      setMessage("Aucune de ces dates n’est à venir : rien n’a été programmé.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    let done = 0;
+    let ready = true;
+    try {
+      for (const date of dates) {
+        const saved = await later({
+          data: { ...input, at: date.at.toISOString(), origin: window.location.origin },
+        });
+        ready = ready && saved.jobReady;
+        done++;
+      }
+      setPreview(null);
+      setMessage(
+        `${done} relance(s) programmée(s) : ${dates.map((date) => when(date.at.toISOString())).join(" ; ")}. ` +
+          "Chacune ne partira qu’à ceux dont la réponse manquera encore ce jour-là ; elles s’annulent une à une dans l’historique." +
+          (past ? ` ${past} date(s) déjà passée(s) laissée(s) de côté.` : "") +
+          (ready ? "" : jobWarning),
+      );
+    } catch (e) {
+      setMessage(
+        `${e instanceof Error ? e.message : "Programmation impossible."} ${done} relance(s) programmée(s) avant l’arrêt.`,
+      );
+    } finally {
+      await cache.invalidateQueries({ queryKey: ["wedding-management"] });
       setBusy(false);
     }
   }
@@ -250,12 +450,11 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
 
   async function submit(e?: FormEvent, record = false) {
     e?.preventDefault();
+    if (problem) return;
     setBusy(true);
     setMessage("");
     try {
-      const result = await prepare({
-        data: { groups, subject, body, channels, kind, page, record },
-      });
+      const result = await prepare({ data: { ...input, record } });
       setPreview(result);
       if (record) {
         await cache.invalidateQueries({ queryKey: ["wedding-management"] });
@@ -264,6 +463,23 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
       }
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Simulation impossible.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  /** Sends the text of the language shown to the administrator's own address. */
+  async function test() {
+    setBusy(true);
+    setMessage("");
+    try {
+      const sent = await tryOut({
+        data: { texts: kept, page, locale: shown, origin: window.location.origin },
+      });
+      setMessage(
+        `Test envoyé à ${sent.to}, en ${languageWord(shown)}. Rien n’est parti aux invités.`,
+      );
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Test impossible.");
     } finally {
       setBusy(false);
     }
@@ -280,6 +496,33 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
       : "WhatsApp : à la main, message pré-rempli"
   }`;
 
+  // What a reader of the language shown receives, with the sentence the site adds for them.
+  const words = textFor(texts, shown, main);
+  const borrowed = !texts[shown]?.body.trim() && !!words.body;
+  const sample =
+    reach.rows.find(
+      (row) => localeOf(row) === shown && (reminder || row.awaiting.names.length > 0),
+    ) ?? reach.rows.find((row) => reminder || row.awaiting.names.length > 0);
+  const sampleLine = sample
+    ? reminder
+      ? awaitingLine(shown, sample.awaiting)
+      : concernsLine(shown, sample.awaiting)
+    : reminder
+      ? awaitingLine(shown, { self: true, answered: false, names: [], noContact: false, places: 0 })
+      : "";
+  const frame = mailFrame(shown, page, true);
+  const heading = weddingOf(settings.coupleNames, shown);
+  const groupsFound = data.groups.filter((g) =>
+    plain(g.display_name).includes(plain(groupSearch.trim())),
+  );
+  const guestsFound = data.guests.filter((g) =>
+    plain(`${g.name} ${groupName(g.group_id)}`).includes(plain(guestSearch.trim())),
+  );
+  const toggle = (list: string[], id: string, on: boolean) =>
+    on ? [...new Set([...list, id])] : list.filter((x) => x !== id);
+  const names = (ids: string[]) => ids.map(guestName).filter(Boolean).join(", ");
+  const series = seriesDates(settings.rsvpDeadline, seriesDays(seriesText), seriesTime, new Date());
+
   return (
     <section>
       {preset ? (
@@ -288,104 +531,350 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
         <PageHead title="Messages" note={status} />
       )}
       <Frame framed={!preset} title="Écrire un message" icon={PenLine}>
-        <form onSubmit={submit} className="grid gap-8 lg:grid-cols-[260px_1fr]">
-          <div>
-            <Choice
-              label="Type de message"
-              value={kind}
-              onChange={(v) => setKind(v as MessageKind)}
-              options={[
-                { value: "announcement", label: "Annonce" },
-                { value: "invitation", label: "Invitation" },
-                { value: "reminder", label: "Rappel RSVP" },
-                { value: "seating", label: "Placement du jour J" },
-              ]}
-            />
-            <div className="mt-4">
-              {kind === "announcement" ? (
-                <Choice
-                  label="Le lien du message ouvre"
-                  value={chosenPage}
-                  onChange={(v) => setChosenPage(v as LinkPage)}
-                  options={pageNames}
-                />
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  Le lien du message ouvre : {pageNames.find((p) => p.value === page)?.label}.
-                </p>
-              )}
-            </div>
-            <Button
-              type="button"
-              variant="link"
-              className="my-3 px-0"
-              onClick={() => setGroups(data.groups.map((g) => g.id))}
-            >
-              Sélectionner tous les groupes
-            </Button>
-            {languages.length > 1 && (
-              <p className="mb-3 text-xs text-muted-foreground">
-                Le message part tel qu’il est écrit. Pour écrire dans chaque langue, choisissez :{" "}
-                {languages.map((language) => (
-                  <Button
-                    key={language}
-                    type="button"
-                    variant="link"
-                    className="h-auto px-1 py-0 text-xs"
-                    onClick={() =>
-                      setGroups(
-                        data.groups
-                          .filter((g) => g.preferred_language === language)
-                          .map((g) => g.id),
-                      )
-                    }
-                  >
-                    groupes en {languageNames[language] ?? language}
-                  </Button>
-                ))}
-              </p>
-            )}
-            <div className="space-y-4">
-              {data.groups.map((g) => (
-                <label key={g.id} className="flex items-start gap-3 text-sm">
-                  <Checkbox
-                    checked={groups.includes(g.id)}
-                    onCheckedChange={(v) =>
-                      setGroups((old) => (v ? [...old, g.id] : old.filter((id) => id !== g.id)))
-                    }
-                  />
-                  {g.display_name}
-                </label>
+        <form onSubmit={submit} className="message-steps">
+          <Step
+            number={1}
+            title="Objectif"
+            note="Un point de départ : il propose les destinataires, la page ouverte et un premier texte. Tout se modifie ensuite."
+          >
+            <div className="goal-cards" role="radiogroup" aria-label="Objectif du message">
+              {messageGoals.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  role="radio"
+                  aria-checked={goal === name}
+                  className="goal-card"
+                  onClick={() => chooseGoal(name)}
+                >
+                  <strong>{goalNames[name].title}</strong>
+                  <span>{goalNames[name].note}</span>
+                </button>
               ))}
             </div>
-          </div>
-          <div className="space-y-5">
-            <Field label="Objet">
-              <Input value={subject} onChange={(e) => setSubject(e.target.value)} required />
-            </Field>
-            <Field label="Message exact">
-              <Textarea
-                className="min-h-40"
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                required
-              />
-            </Field>
-            {kind === "reminder" && (
-              <p className="text-xs text-muted-foreground">
-                Un rappel est écrit à chaque personne dont la réponse manque, à l’adresse ou au
-                numéro qu’elle a donné. Sans coordonnées pour elle, c’est le premier destinataire de
-                son groupe qui est prévenu, avec le nom des personnes concernées. Le message précise
-                à chacun ce qui manque.
-              </p>
+          </Step>
+
+          <Step
+            number={2}
+            title="À qui"
+            note="Le message est écrit à chaque personne concernée, à son adresse ou à son numéro. Celles qui n’en ont pas donné sont nommées au premier destinataire de leur groupe, qui reçoit le message pour elles."
+          >
+            <div className="message-filters">
+              <Field label="Destinataires">
+                <Choice
+                  label="Destinataires"
+                  value={audience.scope}
+                  onChange={(v) =>
+                    setAudience((old) => ({ ...old, scope: v as Audience["scope"] }))
+                  }
+                  options={[
+                    { value: "all", label: "Tous les invités" },
+                    { value: "groups", label: "Des groupes que je choisis" },
+                    { value: "guests", label: "Des personnes que je choisis" },
+                  ]}
+                />
+              </Field>
+              <Field label="Réponse">
+                <Choice
+                  label="Réponse"
+                  value={audience.reply}
+                  onChange={(v) => setAudience((old) => ({ ...old, reply: v as ReplyFilter }))}
+                  options={replyFilters.map((value) => ({ value, label: replyNames[value] }))}
+                />
+              </Field>
+              <Field label="Moment">
+                <Choice
+                  label="Moment"
+                  value={audience.event || any}
+                  onChange={(v) => setAudience((old) => ({ ...old, event: v === any ? "" : v }))}
+                  options={[
+                    { value: any, label: "Tous les moments" },
+                    ...events.map((e) => ({ value: e.id, label: eventName(e.id) || "Moment" })),
+                  ]}
+                />
+              </Field>
+              {audience.event && (
+                <Field label="Pour ce moment">
+                  <Choice
+                    label="Pour ce moment"
+                    value={audience.eventMode}
+                    onChange={(v) =>
+                      setAudience((old) => ({ ...old, eventMode: v as Audience["eventMode"] }))
+                    }
+                    options={[
+                      { value: "attending", label: "Ont répondu oui" },
+                      { value: "invited", label: "Y sont invités" },
+                    ]}
+                  />
+                </Field>
+              )}
+              <Field label="Langue du groupe">
+                <Choice
+                  label="Langue du groupe"
+                  value={audience.language || any}
+                  onChange={(v) =>
+                    setAudience((old) => ({
+                      ...old,
+                      language: v === any ? "" : (v as WeddingLocale),
+                    }))
+                  }
+                  options={[
+                    { value: any, label: "Toutes les langues" },
+                    ...messageLocales.map((value) => ({ value, label: tabNames[value] })),
+                  ]}
+                />
+              </Field>
+            </div>
+            {audience.scope === "groups" && (
+              <div className="message-pick">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <Input
+                    className="max-w-xs"
+                    aria-label="Rechercher un groupe"
+                    placeholder="Rechercher un groupe"
+                    value={groupSearch}
+                    onChange={(e) => setGroupSearch(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="px-0"
+                    onClick={() =>
+                      setAudience((old) => ({
+                        ...old,
+                        groups: [...new Set([...old.groups, ...groupsFound.map((g) => g.id)])],
+                      }))
+                    }
+                  >
+                    Tout cocher
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="px-0"
+                    onClick={() => setAudience((old) => ({ ...old, groups: [] }))}
+                  >
+                    Tout décocher
+                  </Button>
+                  <span className="text-xs text-muted-foreground">
+                    {audience.groups.length} coché(s)
+                  </span>
+                </div>
+                <ul className="message-pick-list" aria-label="Groupes">
+                  {groupsFound.map((g) => (
+                    <li key={g.id}>
+                      <label className="flex items-start gap-3 text-sm">
+                        <Checkbox
+                          checked={audience.groups.includes(g.id)}
+                          onCheckedChange={(v) =>
+                            setAudience((old) => ({
+                              ...old,
+                              groups: toggle(old.groups, g.id, v === true),
+                            }))
+                          }
+                        />
+                        {g.display_name}
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
-            {whatsappAuto && channels.includes("whatsapp") && (
-              <p className="text-xs text-muted-foreground">
-                Sur WhatsApp, le texte part sur une seule ligne, dans le modèle approuvé, suivi du
-                lien vers le site ; au-delà de 700 caractères il est coupé.
-              </p>
+            {audience.scope === "guests" && (
+              <div className="message-pick">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <Input
+                    className="max-w-xs"
+                    aria-label="Rechercher une personne"
+                    placeholder="Rechercher une personne"
+                    value={guestSearch}
+                    onChange={(e) => setGuestSearch(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="px-0"
+                    onClick={() => setAudience((old) => ({ ...old, guests: [] }))}
+                  >
+                    Tout décocher
+                  </Button>
+                  <span className="text-xs text-muted-foreground">
+                    {audience.guests.length} cochée(s)
+                  </span>
+                </div>
+                <ul className="message-pick-list" aria-label="Personnes">
+                  {guestsFound.map((g) => (
+                    <li key={g.id}>
+                      <label className="flex items-start gap-3 text-sm">
+                        <Checkbox
+                          checked={audience.guests.includes(g.id)}
+                          onCheckedChange={(v) =>
+                            setAudience((old) => ({
+                              ...old,
+                              guests: toggle(old.guests, g.id, v === true),
+                            }))
+                          }
+                        />
+                        <span>
+                          {g.name}
+                          <span className="block text-xs text-muted-foreground">
+                            {groupName(g.group_id)}
+                          </span>
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
-            <div className="flex gap-6">
+            <div className="reach-box" role="status" aria-label="Personnes concernées">
+              <p>
+                <strong>{reach.people} personne(s) concernée(s)</strong>
+                {reach.people > 0 && (
+                  <>
+                    {" "}
+                    : {reach.direct.length} écrite(s) directement, {reach.relayed.length} via le
+                    destinataire de leur groupe, {reach.unreachable.length} injoignable(s).
+                  </>
+                )}
+                {reach.places > 0 &&
+                  ` ${reach.places} place(s) supplémentaire(s) à confirmer, dite(s) au destinataire du groupe.`}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {reach.rows.length} adresse(s) ou numéro(s) recevront le message par les canaux
+                cochés.
+                {reach.unreachable.length > 0 &&
+                  " Injoignable : ni adresse ni numéro, et personne à qui écrire dans le groupe par ces canaux."}
+              </p>
+              {reach.people > 0 && (
+                <details>
+                  <summary>Voir les noms</summary>
+                  {reach.direct.length > 0 && (
+                    <p>
+                      <span className="text-muted-foreground">Écrites directement :</span>{" "}
+                      {names(reach.direct)}
+                    </p>
+                  )}
+                  {reach.relayed.length > 0 && (
+                    <p>
+                      <span className="text-muted-foreground">
+                        Via le destinataire de leur groupe :
+                      </span>{" "}
+                      {names(reach.relayed)}
+                    </p>
+                  )}
+                  {reach.unreachable.length > 0 && (
+                    <p>
+                      <span className="text-muted-foreground">Injoignables :</span>{" "}
+                      {names(reach.unreachable)}
+                    </p>
+                  )}
+                </details>
+              )}
+            </div>
+          </Step>
+
+          <Step
+            number={3}
+            title="Message"
+            note="Un texte par langue : chacun reçoit celui de sa langue. Une langue laissée vide reçoit le texte de la langue principale du site."
+          >
+            <div className="message-write">
+              <div className="grid content-start gap-5">
+                <Field label="Le bouton du message ouvre">
+                  <Choice
+                    label="Le bouton du message ouvre"
+                    value={page}
+                    onChange={(v) => setPage(v as LinkPage)}
+                    options={pageNames}
+                  />
+                </Field>
+                <div role="tablist" aria-label="Langue du texte" className="message-tabs">
+                  {tabs.map((locale) => (
+                    <button
+                      key={locale}
+                      type="button"
+                      role="tab"
+                      aria-selected={shown === locale}
+                      data-written={texts[locale]?.body.trim() ? "true" : undefined}
+                      onClick={() => setTab(locale)}
+                    >
+                      {tabNames[locale]}
+                      <span>{readers(locale)}</span>
+                    </button>
+                  ))}
+                </div>
+                <Field label={`Objet de l’e-mail, en ${languageWord(shown)}`}>
+                  <Input
+                    dir={localeDirection(shown)}
+                    value={current.subject}
+                    onChange={(e) => write({ subject: e.target.value })}
+                  />
+                </Field>
+                <Field label={`Texte, en ${languageWord(shown)}`}>
+                  <Textarea
+                    className="min-h-44"
+                    dir={localeDirection(shown)}
+                    value={current.body}
+                    onChange={(e) => write({ body: e.target.value })}
+                  />
+                </Field>
+                <p className="text-xs text-muted-foreground">
+                  {readers(shown)} destinataire(s) lisent en {languageWord(shown)}.
+                  {borrowed &&
+                    ` Rien n’est écrit dans cette langue : ils recevront le texte ci-contre, en ${languageWord(main)}.`}
+                  {whatsappAuto &&
+                    channels.includes("whatsapp") &&
+                    " Sur WhatsApp, le texte part sur une seule ligne, dans le modèle approuvé, suivi du lien ; au-delà de 700 caractères il est coupé."}
+                </p>
+              </div>
+              <div
+                className="mail-preview"
+                role="group"
+                aria-label="Aperçu de l’e-mail"
+                dir={localeDirection(shown)}
+              >
+                <p className="mail-preview-subject">
+                  <span>Objet</span> {words.subject || "—"}
+                </p>
+                {heading && (
+                  <Auto>
+                    <p className="mail-preview-heading">{heading}</p>
+                  </Auto>
+                )}
+                {words.body ? (
+                  words.body.split(/\n{2,}/).map((paragraph, index) => (
+                    <p key={index} className="whitespace-pre-wrap">
+                      {paragraph}
+                    </p>
+                  ))
+                ) : (
+                  <p className="text-muted-foreground">Votre texte apparaîtra ici.</p>
+                )}
+                {sampleLine && (
+                  <Auto
+                    note={
+                      reminder
+                        ? "ajouté par le site, selon ce qui manque à chacun"
+                        : "ajouté par le site, pour qui reçoit au nom d’autres personnes"
+                    }
+                  >
+                    <p>{sampleLine}</p>
+                  </Auto>
+                )}
+                <Auto>
+                  <p>
+                    <span className="mail-preview-button">{frame.button}</span>
+                  </p>
+                  <p className="mail-preview-small">{frame.note}</p>
+                  <p className="mail-preview-small">{frame.footer}</p>
+                </Auto>
+              </div>
+            </div>
+          </Step>
+
+          <Step number={4} title="Envoi" note="Rien ne part avant votre confirmation.">
+            <div className="flex flex-wrap gap-6">
               {(["email", "whatsapp"] as const).map((c) => (
                 <label key={c} className="flex items-center gap-3 text-sm">
                   <Checkbox
@@ -394,15 +883,27 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
                       setChannels((old) => (v ? [...old, c] : old.filter((x) => x !== c)))
                     }
                   />
-                  {c === "email" ? "E-mail" : "WhatsApp"}
+                  {channelNames[c]}
                 </label>
               ))}
             </div>
-            <Button disabled={busy || !groups.length || !channels.length}>
-              <Eye />
-              Voir les destinataires et le message
-            </Button>
-          </div>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <Button disabled={busy || !!problem}>
+                <Eye />
+                Voir les destinataires et le message
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || !words.body || !words.subject}
+                onClick={() => void test()}
+              >
+                <MailCheck />
+                M’envoyer un test en {languageWord(shown)}
+              </Button>
+              {problem && <p className="text-sm text-muted-foreground">{problem}</p>}
+            </div>
+          </Step>
         </form>
         {progress && (
           <div className="mt-6" role="status">
@@ -430,10 +931,12 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
             const count = (status: string) => rows.filter((d) => d.status === status).length;
             // Programmed and not yet started: its recipients are worked out when the time comes.
             const pending = !send.dry_run && !!send.scheduled_at && !rows.length;
+            const stored = readStoredMessage(send.body);
+            const sent = readSendKind(send.kind);
             return (
               <div key={send.id} className="admin-entry">
                 <p className="font-medium">
-                  {send.subject}{" "}
+                  {sendText(send, main, main).subject}{" "}
                   <span className="text-xs font-normal text-muted-foreground">
                     ·{" "}
                     {send.dry_run
@@ -446,11 +949,19 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
                 <time className="text-xs text-muted-foreground">
                   {new Date(send.created_at).toLocaleString("fr-FR")}
                 </time>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {stored
+                    ? audienceSummary(stored.audience, eventName)
+                    : `${send.group_ids.length} groupe(s)`}{" "}
+                  · le bouton ouvre : {pageName(sent.page)}
+                  {stored &&
+                    ` · écrit en ${writtenLocales(stored.texts).map(languageWord).join(", ")}`}
+                </p>
                 {pending && (
                   <div className="mt-3 flex flex-wrap items-center gap-3">
                     <p className="text-sm text-muted-foreground">
-                      {send.channels.map((c) => channelNames[c] ?? c).join(" et ")} ·{" "}
-                      {send.group_ids.length} groupe(s) · destinataires établis au moment de l’envoi
+                      {send.channels.map((c) => channelNames[c] ?? c).join(" et ")} · destinataires
+                      établis au moment de l’envoi
                     </p>
                     <Button
                       size="sm"
@@ -490,26 +1001,45 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
                   </div>
                 )}
                 <div className="mt-3 space-y-2">
-                  {rows.map((d) => (
-                    <p key={d.id} className="break-all text-sm">
-                      {d.channel} · {d.destination} · {statusLabels[d.status] ?? d.status}
-                      {d.reason ? ` · ${d.reason}` : ""}
-                      {d.channel === "whatsapp" && d.reason?.startsWith(manualWhatsApp) && (
-                        <a
-                          className="ms-2 inline-flex items-center gap-1 text-primary underline underline-offset-4"
-                          href={whatsappLink(
-                            d.destination,
-                            whatsappText(send.body, readSendKind(send.kind).page),
-                          )}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          <MessageCircle className="size-4" />
-                          Ouvrir WhatsApp
-                        </a>
-                      )}
-                    </p>
-                  ))}
+                  {rows.map((d) => {
+                    // By hand, the administrator sends what the site would have: the text in the
+                    // reader's language, then the sentence written for them.
+                    const language = destinationLocale(d.channel, d.destination, places, main);
+                    const awaiting = readAwaiting(
+                      d.reason,
+                      sent.kind === "reminder" ? "reply" : "message",
+                    );
+                    const line = awaiting
+                      ? sent.kind === "reminder"
+                        ? awaitingLine(language, awaiting)
+                        : concernsLine(language, awaiting)
+                      : "";
+                    return (
+                      <p key={d.id} className="break-all text-sm">
+                        {d.channel} · {d.destination} · {statusLabels[d.status] ?? d.status}
+                        {d.reason ? ` · ${d.reason}` : ""}
+                        {d.channel === "whatsapp" && d.reason?.startsWith(manualWhatsApp) && (
+                          <a
+                            className="ms-2 inline-flex items-center gap-1 text-primary underline underline-offset-4"
+                            href={whatsappLink(
+                              d.destination,
+                              whatsappText(
+                                [sendText(send, language, main).body, line]
+                                  .filter(Boolean)
+                                  .join("\n\n"),
+                                sent.page,
+                              ),
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <MessageCircle className="size-4" />
+                            Ouvrir WhatsApp
+                          </a>
+                        )}
+                      </p>
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -518,11 +1048,43 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
       )}
       <Dialog open={!!preview} onOpenChange={(v) => !v && setPreview(null)}>
         <DialogContent className="max-h-[85svh] max-w-2xl overflow-y-auto">
-          <DialogTitle>{preview?.subject}</DialogTitle>
+          <DialogTitle>{textFor(texts, main, main).subject || "Votre message"}</DialogTitle>
           <DialogDescription>
             Rien n’est encore parti. Vérifiez le texte et les destinataires.
           </DialogDescription>
-          <p className="whitespace-pre-wrap text-sm leading-6">{preview?.body}</p>
+          {preview && (
+            <p className="text-sm">
+              {preview.reach.people} personne(s) concernée(s) : {preview.reach.direct.length}{" "}
+              écrite(s) directement, {preview.reach.relayed.length} via le destinataire de leur
+              groupe, {preview.reach.unreachable.length} injoignable(s). Le bouton ouvre :{" "}
+              {pageName(page)}.
+            </p>
+          )}
+          {preview && preview.reach.unreachable.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Injoignables : {preview.reach.unreachable.join(", ")}.
+            </p>
+          )}
+          {preview &&
+            messageLocales
+              .filter((locale) => preview.destinations.some((d) => d.language === locale))
+              .map((locale) => {
+                const first = preview.destinations.find((d) => d.language === locale);
+                return (
+                  <details key={locale} className="message-text" open={locale === main}>
+                    <summary>
+                      Texte reçu en {languageWord(locale)} (
+                      {preview.destinations.filter((d) => d.language === locale).length})
+                    </summary>
+                    <p className="font-medium" dir={localeDirection(locale)}>
+                      {first?.subject}
+                    </p>
+                    <p className="whitespace-pre-wrap leading-6" dir={localeDirection(locale)}>
+                      {first?.body}
+                    </p>
+                  </details>
+                );
+              })}
           {preview && !preview.destinations.length && (
             <p className="text-sm text-muted-foreground">
               Aucun destinataire pour cette sélection.
@@ -531,11 +1093,14 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
           <div className="divide-y">
             {preview?.destinations.map((d) => (
               <p key={`${d.channel}-${d.destination}`} className="break-all py-3 text-sm">
-                {d.channel} · {d.destination}
+                {d.channel} · {d.destination} · {languageWord(d.language)}
                 {d.manual && (
                   <a
                     className="ms-2 inline-flex items-center gap-1 text-primary underline underline-offset-4"
-                    href={whatsappLink(d.destination, whatsappText(preview.body))}
+                    href={whatsappLink(
+                      d.destination,
+                      whatsappText([d.body, d.line].filter(Boolean).join("\n\n")),
+                    )}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
@@ -549,6 +1114,12 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
                     : "Pas d’envoi automatique"}
                   {d.reason ? ` · ${d.reason}` : ""}
                 </span>
+                {d.line && (
+                  <span className="block text-xs">
+                    <span className="text-muted-foreground">Ajouté par le site :</span>{" "}
+                    <bdi dir={localeDirection(d.language)}>{d.line}</bdi>
+                  </span>
+                )}
               </p>
             ))}
           </div>
@@ -603,15 +1174,68 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
             <p className="mt-2 text-xs text-muted-foreground">
               Heure de cet appareil. La liste ci-dessus est celle d’aujourd’hui : à l’heure choisie,
               les destinataires sont établis à nouveau
-              {kind === "reminder"
-                ? " (seuls ceux qui n’ont toujours pas répondu sont relancés)"
-                : ""}
+              {reminder ? " (seuls ceux qui n’ont toujours pas répondu sont relancés)" : ""}
               {preview && !preview.jobReady
                 ? ". La tâche planifiée du projet n’est pas encore en place : sans elle, rien ne partira"
                 : ""}
               .
             </p>
           </div>
+          {reminder && (
+            <div className="border-t pt-4" role="group" aria-label="Relances automatiques">
+              <p className="text-sm font-medium">Relances automatiques</p>
+              {settings.rsvpDeadline ? (
+                <>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Ce message est programmé plusieurs fois avant la date limite de réponse (
+                    {new Date(`${settings.rsvpDeadline}T12:00:00`).toLocaleDateString("fr-FR", {
+                      dateStyle: "long",
+                    })}
+                    ). Chaque fois, il ne part qu’à ceux dont la réponse manque encore.
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-end gap-3">
+                    <Field label="Jours avant la date limite">
+                      <Input
+                        className="w-40"
+                        value={seriesText}
+                        onChange={(e) => setSeriesText(e.target.value)}
+                        disabled={busy || !!preview?.sendingBlock}
+                      />
+                    </Field>
+                    <Field label="Heure d’envoi">
+                      <Input
+                        type="time"
+                        className="w-32"
+                        value={seriesTime}
+                        onChange={(e) => setSeriesTime(e.target.value)}
+                        disabled={busy || !!preview?.sendingBlock}
+                      />
+                    </Field>
+                    <Button
+                      variant="outline"
+                      disabled={busy || !series.dates.length || !!preview?.sendingBlock}
+                      onClick={() => void scheduleSeries()}
+                    >
+                      <Repeat />
+                      Programmer {series.dates.length} relance(s)
+                    </Button>
+                  </div>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {series.dates.length
+                      ? `Départs : ${series.dates.map((date) => when(date.at.toISOString())).join(" ; ")}.`
+                      : "Aucune de ces dates n’est à venir."}
+                    {series.past > 0 &&
+                      ` ${series.past} date(s) déjà passée(s) laissée(s) de côté.`}
+                  </p>
+                </>
+              ) : (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Indiquez la date limite de réponse dans les réglages pour programmer des relances
+                  avant cette date.
+                </p>
+              )}
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </section>

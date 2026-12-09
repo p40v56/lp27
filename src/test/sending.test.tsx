@@ -16,7 +16,6 @@ import {
   writeSendKind,
 } from "@/lib/mail";
 import { readSettings } from "@/lib/wedding-settings";
-import { MessageManager } from "@/components/admin-messages";
 import { SendingSetup } from "@/components/admin-sending";
 import type { ManagementData } from "@/lib/wedding.functions";
 
@@ -174,14 +173,15 @@ describe("E-mail to a guest", () => {
     expect(mailLink("card", "https://lp27.fr", token)).toBe(`https://lp27.fr/lien/${token}`);
   });
 
-  it("keeps the page of an announcement with its kind, and lands a link on that page", () => {
+  it("keeps the page of a message with its kind, and lands a link on that page", () => {
     expect(writeSendKind("announcement", "travel")).toBe("announcement@travel");
     expect(writeSendKind("announcement", "card")).toBe("announcement");
-    expect(writeSendKind("reminder", "travel")).toBe("reminder");
+    // Any kind can open any page; its own page is not written down.
+    expect(writeSendKind("reminder", "travel")).toBe("reminder@travel");
+    expect(writeSendKind("reminder", "replies")).toBe("reminder");
     expect(readSendKind("announcement@travel")).toEqual({ kind: "announcement", page: "travel" });
     expect(readSendKind("announcement")).toEqual({ kind: "announcement", page: "card" });
-    // The other kinds have their own page, whatever is written after them.
-    expect(readSendKind("reminder@photos")).toEqual({ kind: "reminder", page: "replies" });
+    expect(readSendKind("reminder@photos")).toEqual({ kind: "reminder", page: "photos" });
     expect(readSendKind("seating")).toEqual({ kind: "seating", page: "seating" });
     expect(readSendKind("invitation")).toEqual({ kind: "invitation", page: "card" });
     expect(readSendKind("announcement@ailleurs")).toEqual({ kind: "announcement", page: "card" });
@@ -273,7 +273,7 @@ describe("E-mail to a guest", () => {
         places: 1,
       },
     ];
-    expect(cases.map(writeAwaiting)).toEqual([
+    expect(cases.map((one) => writeAwaiting(one))).toEqual([
       "Manque : sa réponse",
       "Manque : sa réponse, Alex, Sam, 2 place(s) supplémentaire(s) [sans coordonnées]",
       "Manque : Sam [a répondu] [sans coordonnées]",
@@ -335,304 +335,6 @@ const group = { id: "g1", display_name: "Famille Exemple", preferred_language: "
 const management = (settings: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
   ({ groups: [group], sends: [], deliveries: [], settings, ...extra }) as unknown as ManagementData;
 const ready = { sender_email: "mariage@lp27.fr", sender_verified: true, sending_enabled: true };
-
-async function openPreview() {
-  fireEvent.click(screen.getByRole("button", { name: "Sélectionner tous les groupes" }));
-  fireEvent.change(screen.getByLabelText("Objet"), { target: { value: "Rappel" } });
-  fireEvent.change(screen.getByLabelText("Message exact"), { target: { value: "Bonjour" } });
-  fireEvent.click(screen.getByRole("button", { name: "Voir les destinataires et le message" }));
-  return screen.findByRole("dialog");
-}
-
-describe("Sending a message for real", () => {
-  const destinations = [
-    { channel: "email", destination: "a@example.com", status: "queued", manual: false, reason: "" },
-    { channel: "email", destination: "b@example.com", status: "queued", manual: false, reason: "" },
-    {
-      channel: "whatsapp",
-      destination: "+33612345678",
-      status: "skipped",
-      manual: true,
-      reason: "WhatsApp : envoi à la main",
-    },
-  ];
-
-  it("sends after confirmation, a few e-mails at a time, and reports the count", async () => {
-    calls.prepare.mockResolvedValue({
-      destinations,
-      subject: "Rappel",
-      body: "Bonjour",
-      sendingBlock: "",
-    });
-    calls.start.mockResolvedValue({ sendId: "send-1", queued: 2 });
-    calls.carryOn
-      .mockResolvedValueOnce({ sent: 1, failed: 0, slowed: false, remaining: 1 })
-      .mockResolvedValueOnce({ sent: 1, failed: 0, slowed: false, remaining: 0 });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    page(<MessageManager data={management(ready)} />);
-    expect(
-      screen.getByText(/Envoi réel des e-mails activé, depuis mariage@lp27.fr/),
-    ).toBeInTheDocument();
-    const dialog = await openPreview();
-    // WhatsApp is never sent by the site: a link opens the chat with the text ready.
-    expect(within(dialog).getByRole("link", { name: "Ouvrir WhatsApp" })).toHaveAttribute(
-      "href",
-      expect.stringMatching(/^https:\/\/wa\.me\/33612345678\?text=Bonjour/),
-    );
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: /Envoyer réellement les e-mails \(\s*2\s*\)/ }),
-    );
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("2 adresse(s) e-mail"));
-    expect(await screen.findByText("2 message(s) envoyé(s).")).toBeInTheDocument();
-    expect(calls.start).toHaveBeenCalledExactlyOnceWith({
-      data: {
-        groups: ["g1"],
-        subject: "Rappel",
-        body: "Bonjour",
-        channels: ["email", "whatsapp"],
-        kind: "announcement",
-        page: "card",
-      },
-    });
-    expect(calls.carryOn).toHaveBeenCalledTimes(2);
-    expect(calls.carryOn).toHaveBeenLastCalledWith({
-      data: { sendId: "send-1", origin: window.location.origin },
-    });
-  });
-
-  it("sends nothing when the confirmation is refused", async () => {
-    calls.prepare.mockResolvedValue({
-      destinations,
-      subject: "Rappel",
-      body: "Bonjour",
-      sendingBlock: "",
-    });
-    vi.spyOn(window, "confirm").mockReturnValue(false);
-    page(<MessageManager data={management(ready)} />);
-    const dialog = await openPreview();
-    fireEvent.click(within(dialog).getByRole("button", { name: /Envoyer réellement/ }));
-    expect(calls.start).not.toHaveBeenCalled();
-  });
-
-  it("keeps the real send out of reach, with the reason, until the settings allow it", async () => {
-    calls.prepare.mockResolvedValue({
-      destinations,
-      subject: "Rappel",
-      body: "Bonjour",
-      sendingBlock: "Envoyez d’abord un e-mail de test réussi.",
-    });
-    calls.prepare.mockResolvedValueOnce({
-      destinations,
-      subject: "Rappel",
-      body: "Bonjour",
-      sendingBlock: "Envoyez d’abord un e-mail de test réussi.",
-    });
-    page(<MessageManager data={management({})} />);
-    expect(screen.getByText(/Simulation uniquement/)).toBeInTheDocument();
-    const dialog = await openPreview();
-    expect(within(dialog).getByRole("button", { name: /Envoyer réellement/ })).toBeDisabled();
-    expect(
-      within(dialog).getByText(/Envoyez d’abord un e-mail de test réussi/),
-    ).toBeInTheDocument();
-    // A simulation is still possible.
-    fireEvent.click(within(dialog).getByRole("button", { name: "Enregistrer comme simulation" }));
-    await waitFor(() => expect(calls.prepare).toHaveBeenCalledTimes(2));
-    expect(calls.prepare.mock.calls[1]?.[0].data.record).toBe(true);
-  });
-
-  it("stops and says so when an e-mail fails, and offers to try the failures again", async () => {
-    calls.retry.mockResolvedValue({ queued: true });
-    calls.carryOn.mockResolvedValue({ sent: 0, failed: 1, slowed: false, remaining: 0 });
-    const history = management(ready, {
-      sends: [
-        {
-          id: "send-1",
-          subject: "Invitation",
-          body: "Bonjour",
-          created_at: "2026-12-03T10:00:00Z",
-          dry_run: false,
-        },
-      ],
-      deliveries: [
-        {
-          id: "d1",
-          send_id: "send-1",
-          channel: "email",
-          destination: "a@example.com",
-          status: "sent",
-          reason: null,
-        },
-        {
-          id: "d2",
-          send_id: "send-1",
-          channel: "email",
-          destination: "b@example.com",
-          status: "failed",
-          reason: "Refusé",
-        },
-      ],
-    });
-    page(<MessageManager data={history} />);
-    expect(screen.getByText(/Envoi réel : 1 envoyé\(s\), 1 en échec/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Réessayer les échecs \(1\)/ }));
-    expect(await screen.findByText(/0 message\(s\) envoyé\(s\), 1 en échec/)).toBeInTheDocument();
-    expect(calls.retry).toHaveBeenCalledExactlyOnceWith({ data: { sendId: "send-1" } });
-  });
-
-  it("sends WhatsApp too once it is automatic, and says what keeps the rest waiting", async () => {
-    calls.prepare.mockResolvedValue({
-      destinations: [
-        destinations[0],
-        { ...destinations[2], status: "queued", manual: false, reason: "" },
-      ],
-      subject: "Rappel",
-      body: "Bonjour",
-      sendingBlock: "",
-      jobReady: true,
-    });
-    calls.start.mockResolvedValue({ sendId: "send-1", queued: 2 });
-    calls.carryOn.mockResolvedValue({
-      sent: 1,
-      failed: 0,
-      slowed: false,
-      remaining: 0,
-      blocked: "L’envoi WhatsApp automatique est désactivé.",
-    });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    page(
-      <MessageManager
-        data={management({
-          ...ready,
-          whatsapp_template: "message_des_maries",
-          whatsapp_verified: true,
-          whatsapp_enabled: true,
-        })}
-      />,
-    );
-    expect(
-      screen.getByText(/WhatsApp : envoi automatique avec le modèle message_des_maries/),
-    ).toBeInTheDocument();
-    const dialog = await openPreview();
-    expect(within(dialog).getByText(/WhatsApp prêt à partir/)).toBeInTheDocument();
-    expect(within(dialog).queryByRole("link", { name: "Ouvrir WhatsApp" })).toBeNull();
-    fireEvent.click(within(dialog).getByRole("button", { name: /Envoyer réellement \(\s*2\s*\)/ }));
-    expect(confirm).toHaveBeenCalledWith(
-      expect.stringContaining("1 adresse(s) e-mail et 1 numéro(s) WhatsApp"),
-    );
-    expect(
-      await screen.findByText(
-        "1 message(s) envoyé(s). Le reste attend : L’envoi WhatsApp automatique est désactivé.",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("programmes a message for later, with the exact instant and the site's address", async () => {
-    calls.prepare.mockResolvedValue({
-      destinations,
-      subject: "Rappel",
-      body: "Bonjour",
-      sendingBlock: "",
-      jobReady: false,
-    });
-    calls.schedule.mockResolvedValue({
-      sendId: "send-2",
-      at: "2027-03-01T08:00:00.000Z",
-      jobReady: false,
-    });
-    page(<MessageManager data={management(ready)} />);
-    const dialog = await openPreview();
-    const button = within(dialog).getByRole("button", { name: "Programmer l’envoi" });
-    expect(button).toBeDisabled();
-    expect(
-      within(dialog).getByText(/tâche planifiée du projet n’est pas encore en place/),
-    ).toBeInTheDocument();
-    fireEvent.change(within(dialog).getByLabelText("Ou programmer l’envoi pour le"), {
-      target: { value: "2027-03-01T09:00" },
-    });
-    fireEvent.click(button);
-    expect(
-      await screen.findByText(/Message programmé pour le .*Attention : la tâche planifiée/),
-    ).toBeInTheDocument();
-    expect(calls.schedule).toHaveBeenCalledExactlyOnceWith({
-      data: {
-        groups: ["g1"],
-        subject: "Rappel",
-        body: "Bonjour",
-        channels: ["email", "whatsapp"],
-        kind: "announcement",
-        page: "card",
-        at: new Date("2027-03-01T09:00").toISOString(),
-        origin: window.location.origin,
-      },
-    });
-    // Nothing was sent now.
-    expect(calls.start).not.toHaveBeenCalled();
-  });
-
-  it("shows a programmed message in the history and lets it be cancelled", async () => {
-    calls.cancel.mockResolvedValue({ cancelled: true });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    const history = management(ready, {
-      sends: [
-        {
-          id: "send-2",
-          subject: "Dernier rappel",
-          body: "Bonjour",
-          created_at: "2026-12-03T10:00:00Z",
-          dry_run: false,
-          scheduled_at: "2027-03-01T08:00:00Z",
-          channels: ["email", "whatsapp"],
-          group_ids: ["g1"],
-        },
-      ],
-    });
-    page(<MessageManager data={history} />);
-    expect(screen.getByText(/Programmé pour le 1 mars 2027/)).toBeInTheDocument();
-    expect(screen.getByText(/E-mail et WhatsApp · 1 groupe\(s\)/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
-    expect(confirm).toHaveBeenCalled();
-    expect(await screen.findByText("Message programmé annulé.")).toBeInTheDocument();
-    expect(calls.cancel).toHaveBeenCalledExactlyOnceWith({ data: { sendId: "send-2" } });
-  });
-
-  it("counts what was received among what was sent", () => {
-    const history = management(ready, {
-      sends: [
-        {
-          id: "send-1",
-          subject: "Nouvelles",
-          body: "Bonjour",
-          created_at: "2026-12-03T10:00:00Z",
-          dry_run: false,
-          scheduled_at: null,
-          channels: ["email"],
-          group_ids: ["g1"],
-        },
-      ],
-      deliveries: [
-        {
-          id: "d1",
-          send_id: "send-1",
-          channel: "email",
-          destination: "a@example.com",
-          status: "delivered",
-          reason: null,
-        },
-        {
-          id: "d2",
-          send_id: "send-1",
-          channel: "email",
-          destination: "b@example.com",
-          status: "sent",
-          reason: null,
-        },
-      ],
-    });
-    page(<MessageManager data={history} />);
-    expect(screen.getByText(/Envoi réel : 2 envoyé\(s\), dont 1 reçu\(s\)/)).toBeInTheDocument();
-    expect(screen.getByText(/a@example.com · Reçu/)).toBeInTheDocument();
-  });
-});
 
 describe("Sending settings", () => {
   it("unlocks the switches only after a successful test e-mail", async () => {

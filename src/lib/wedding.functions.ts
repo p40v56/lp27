@@ -6,12 +6,13 @@ import { isSpotifyImageUrl, isSpotifyTrackId } from './spotify-search';
 import { isWeddingDay, mealCountLimit, mealNameLimit, readSettings, templateLanguageFor, validDate, validTemplateLanguage, validTemplateName, validTimeZone, zonedTimeToInstant } from './wedding-settings';
 import { isProgrammeFile, momentAddressLimit, momentBodyLimit, momentTitleLimit, programmeImageLimit, programmeLimit, readProgramme, replyLabel, replyNameLimit, sortProgramme, validEventId, validMomentId, validMomentImage, validMomentTime } from './programme';
 import { plainText } from './rich-text';
-import { composeMail, linkPages, mailLink, siteOrigin, writeSendKind } from './mail';
+import { composeMail, linkPages, mailLink, siteOrigin } from './mail';
 import { cardColors, cardFonts, cardLimits, readInvitationDesign, savedInvitationDesign } from './invitation-design';
-import { allRows, checked, codeSession, deliverEmail, networkErrorCode, deliverWhatsApp, emailBlock, issuePersonalToken, messagePlan, processSend, recipientAccount, required, senderLine, sendingStatus, whatsappBlock, whatsappConnected, type Client } from './sending';
+import { allRows, audiencePlan, checked, codeSession, deliverEmail, deliveryNote, networkErrorCode, deliverWhatsApp, emailBlock, issuePersonalToken, processSend, recipientAccount, required, senderLine, sendingStatus, whatsappBlock, whatsappConnected, type Client } from './sending';
 import { codeTooSoon, phoneCodeBlock, phoneNumber, recipientForNumber } from './sign-in';
 import { dressImageLimit, driveDestination, driveMinutesLimit, drivesCredited, isSiteFile, pageTextLimit, placeLimit, readDressCode, readDrives, readTravel, shortTextLimit, stayDrive, stayLimit, validDressImage, validPageId, validStanding, validTravelImage, validWebsite } from './site-pages';
 import { fillDrives } from './travel-drives';
+import { composedRow, messageLocales, replyFilters, textFor, type MessageTexts } from './message-spec';
 import { invitationInput, recipientIdentityChanged } from './invitation-input';
 import { guestContactInput } from './guest-contact-input';
 import type { Database } from '@/integrations/supabase/types';
@@ -430,7 +431,13 @@ export const manageWedding = createServerFn({method:'POST'}).middleware([require
     return {saved:true,id:createdId};
   });
 
-const messageInput=z.object({groups:z.array(uuid).min(1),subject:z.string().trim().min(1).max(200),body:z.string().trim().min(1).max(10000),channels:z.array(z.enum(['email','whatsapp'])).min(1),kind:z.enum(['announcement','reminder','invitation','seating']),page:z.enum(linkPages).optional()});
+// A message as the administrators compose it: who it is for, its words in each language, the page its link opens.
+const audienceInput=z.object({scope:z.enum(['all','groups','guests']),groups:z.array(uuid).max(2000),guests:z.array(uuid).max(5000),reply:z.enum(replyFilters),event:z.union([uuid,z.literal('')]),eventMode:z.enum(['attending','invited']),language:z.enum(['','fr','en','ar','ar-Latn'])});
+const textInput=z.object({subject:z.string().trim().max(200),body:z.string().trim().max(10000)}).optional();
+const messageInput=z.object({audience:audienceInput,texts:z.object({fr:textInput,en:textInput,ar:textInput,'ar-Latn':textInput}),channels:z.array(z.enum(['email','whatsapp'])).min(1),page:z.enum(linkPages)});
+type ComposedMessage=z.infer<typeof messageInput>;
+// What is written down for a message, in the site's main language where one text stands for all.
+const messageRow=(data: ComposedMessage, values: unknown)=>{const main=readSettings(values).defaultLanguage;return {main,...composedRow(data,main)};};
 const originInput=z.string().max(200).refine(v=>!!siteOrigin(v),'Adresse du site invalide.');
 const readValues=async(c: Client)=>required(checked(await c.from('wedding_settings').select('values').single())).values;
 const valuesObject=(current: unknown)=>current&&typeof current==='object'&&!Array.isArray(current)?current as Record<string,unknown>:{};
@@ -446,12 +453,14 @@ export const prepareMessage = createServerFn({method:'POST'}).middleware([requir
  .handler(async({data,context})=>{
    const c=context.supabase;await assertAdmin(c);
    const settings=await readValues(c);
-   const destinations=await messagePlan(c,data,!whatsappBlock(settings));
+   const {main,texts,row}=messageRow(data,settings);
+   const {destinations,groupIds,reach}=await audiencePlan(c,data,data.audience,!whatsappBlock(settings),main);
    if(data.record) {
-     const send=required(checked(await c.from('wedding_sends').insert({subject:data.subject,body:data.body,kind:writeSendKind(data.kind,data.page),group_ids:data.groups,channels:data.channels,dry_run:true}).select().single()));
+     const send=required(checked(await c.from('wedding_sends').insert({...row,group_ids:groupIds,dry_run:true}).select().single()));
      if(destinations.length) checked(await c.from('wedding_deliveries').insert(destinations.map(d=>({channel:d.channel,destination:d.destination,reason:d.status==='queued'?['Simulation : aucun envoi réel',d.reason].filter(Boolean).join(' · '):d.reason,status:d.status==='queued'?'dry_run' as const:'skipped' as const,send_id:send.id}))));
    }
-   return {destinations,subject:data.subject,body:data.body,dryRun:true,sendingBlock:planBlock(destinations,settings),jobReady:sendingStatus().job};
+   // Each destination comes with the words it would receive: the text in its language and the sentence the site adds.
+   return {destinations:destinations.map(d=>({...d,...textFor(texts,d.language,main)})),reach,dryRun:true,sendingBlock:planBlock(destinations,settings),jobReady:sendingStatus().job};
  });
 
 // Starts a real send: the message and its recipients are written down, messages wait as "queued".
@@ -461,11 +470,12 @@ export const startSend = createServerFn({method:'POST'}).middleware([requireSupa
  .handler(async({data,context})=>{
    const c=context.supabase;await assertAdmin(c);
    const settings=await readValues(c);
-   const destinations=await messagePlan(c,data,!whatsappBlock(settings));
+   const {main,row}=messageRow(data,settings);
+   const {destinations,groupIds}=await audiencePlan(c,data,data.audience,!whatsappBlock(settings),main);
    if(!destinations.some(d=>d.status==='queued')) throw new Error('Aucun destinataire à qui envoyer ce message automatiquement.');
    const block=planBlock(destinations,settings);
    if(block) throw new Error(block);
-   const send=required(checked(await c.from('wedding_sends').insert({subject:data.subject,body:data.body,kind:writeSendKind(data.kind,data.page),group_ids:data.groups,channels:data.channels,dry_run:false}).select().single()));
+   const send=required(checked(await c.from('wedding_sends').insert({...row,group_ids:groupIds,dry_run:false}).select().single()));
    checked(await c.from('wedding_deliveries').insert(destinations.map(d=>({channel:d.channel,destination:d.destination,reason:d.reason,status:d.status,send_id:send.id}))));
    return {sendId:send.id,queued:destinations.filter(d=>d.status==='queued').length};
  });
@@ -483,7 +493,9 @@ export const scheduleSend = createServerFn({method:'POST'}).middleware([requireS
    // A message is only kept for later through channels that can send today.
    const blocks={email:emailBlock(settings),whatsapp:whatsappBlock(settings)};
    if(data.channels.every(channel=>blocks[channel])) throw new Error(blocks[data.channels[0]??'email']);
-   const send=required(checked(await c.from('wedding_sends').insert({subject:data.subject,body:data.body,kind:writeSendKind(data.kind,data.page),group_ids:data.groups,channels:data.channels,dry_run:false,scheduled_at:new Date(at).toISOString()}).select().single()));
+   const {row}=messageRow(data,settings);
+   // The groups are found when the time comes; until then the send names those it was written for, if any.
+   const send=required(checked(await c.from('wedding_sends').insert({...row,group_ids:data.audience.scope==='groups'?data.audience.groups:[],dry_run:false,scheduled_at:new Date(at).toISOString()}).select().single()));
    // The job has no browser to tell it where the site lives: the address is kept for it.
    checked(await c.from('wedding_settings').update({values:{...valuesObject(settings),site_origin:siteOrigin(data.origin)}}).eq('id',true));
    return {sendId:send.id,at:send.scheduled_at,jobReady:sendingStatus().job};
@@ -516,8 +528,30 @@ export const retrySend = createServerFn({method:'POST'}).middleware([requireSupa
  .inputValidator((input:unknown)=>z.object({sendId:uuid}).parse(input))
  .handler(async({data,context})=>{
    const c=context.supabase;await assertAdmin(c);
-   checked(await c.from('wedding_deliveries').update({status:'queued',reason:null}).eq('send_id',data.sendId).eq('status','failed'));
+   // Each message keeps the note that says who it speaks of: tried again, it says the same thing.
+   const failed=checked(await c.from('wedding_deliveries').select('id,reason').eq('send_id',data.sendId).eq('status','failed'))??[];
+   for(const delivery of failed) checked(await c.from('wedding_deliveries').update({status:'queued',reason:deliveryNote(delivery.reason)||null}).eq('id',delivery.id).eq('status','failed'));
    return {queued:true};
+ });
+
+// Sends the message being written to the administrator's own address, in one language, so that
+// they see it as a guest would. The link opens the page chosen, behind the sign-in.
+export const sendMessageTest = createServerFn({method:'POST'}).middleware([requireSupabaseAuth])
+ .inputValidator((input:unknown)=>z.object({texts:messageInput.shape.texts,page:z.enum(linkPages),locale:z.enum(['fr','en','ar','ar-Latn']),origin:originInput}).parse(input))
+ .handler(async({data,context})=>{
+   const c=context.supabase;await assertAdmin(c);
+   const config=readSettings(await readValues(c));
+   if(!config.senderEmail) throw new Error('Enregistrez d’abord l’adresse d’expédition dans « Réglages Emails ».');
+   const to=(await c.auth.getUser()).data.user?.email;
+   if(!to) throw new Error('Votre adresse e-mail est introuvable.');
+   const texts: MessageTexts={};
+   for(const locale of messageLocales) { const text=data.texts[locale]; if(text?.body) texts[locale]=text; }
+   const words=textFor(texts,data.locale,config.defaultLanguage);
+   if(!words.body||!words.subject) throw new Error('Écrivez l’objet et le texte avant de vous envoyer un test.');
+   const mail=composeMail({kind:'announcement',page:data.page,personal:false,subject:`[Test] ${words.subject}`,body:words.body,locale:data.locale,link:mailLink(data.page,siteOrigin(data.origin)),coupleNames:config.coupleNames});
+   const outcome=await deliverEmail({from:senderLine(config),to,...mail});
+   if(!outcome.ok) throw new Error(outcome.error);
+   return {to};
  });
 
 // Works out the drives of "Travel and stay" that are missing, from the addresses saved: asked for

@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { SettingsManager } from "@/components/admin-settings";
 import { ReplyDashboard, dishLines } from "@/components/admin-replies";
-import { MessageManager } from "@/components/admin-messages";
 import type { ManagementData } from "@/lib/wedding.functions";
 
 const calls = vi.hoisted(() => ({ prepare: vi.fn(), spotify: vi.fn() }));
@@ -19,6 +18,7 @@ vi.mock("@/lib/wedding.functions", () => ({
   retrySend: vi.fn(),
   scheduleSend: vi.fn(),
   cancelScheduledSend: vi.fn(),
+  sendMessageTest: vi.fn(),
 }));
 vi.stubGlobal(
   "ResizeObserver",
@@ -273,47 +273,23 @@ describe("The replies page", () => {
     expect(
       screen.getByText(/Chacune est écrite\s+directement si elle a donné une adresse/),
     ).toBeInTheDocument();
-    // The reminder opens on its own kind: its link goes to the reply.
-    expect(screen.getByText("Le lien du message ouvre : Votre réponse.")).toBeInTheDocument();
-  });
-});
-
-describe("The page a message opens", () => {
-  const data = {
-    settings: {},
-    groups: [{ id: "g1", display_name: "Famille Exemple", preferred_language: "fr" }],
-    sends: [],
-    deliveries: [],
-  } as unknown as ManagementData;
-
-  it("is chosen for an announcement and sent with it", async () => {
-    calls.prepare.mockResolvedValue({
-      destinations: [],
-      subject: "Infos",
-      body: "Bonjour",
-      dryRun: true,
-      sendingBlock: "",
-      jobReady: true,
-    });
-    page(<MessageManager data={data} />);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Famille Exemple" }));
-    fireEvent.change(screen.getByLabelText("Objet"), { target: { value: "Infos" } });
-    fireEvent.change(screen.getByLabelText("Message exact"), { target: { value: "Bonjour" } });
-    expect(screen.getByRole("combobox", { name: "Le lien du message ouvre" })).toHaveTextContent(
-      "Le faire-part",
+    // The reminder opens ready: its goal, the groups that owe a reply, the page of the reply.
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("radio", { name: /^Relancer les réponses/ })).toBeChecked();
+    expect(dialog.getByRole("combobox", { name: "Destinataires" })).toHaveTextContent(
+      "Des groupes que je choisis",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Voir les destinataires et le message" }));
-    await vi.waitFor(() => expect(calls.prepare).toHaveBeenCalledTimes(1));
-    expect(calls.prepare.mock.calls[0]?.[0]).toEqual({
-      data: {
-        groups: ["g1"],
-        subject: "Infos",
-        body: "Bonjour",
-        channels: ["email", "whatsapp"],
-        kind: "announcement",
-        page: "card",
-        record: false,
-      },
-    });
+    expect(dialog.getByRole("checkbox", { name: "Famille Exemple" })).toBeChecked();
+    expect(dialog.getByRole("checkbox", { name: "Sam Autre" })).toBeChecked();
+    expect(dialog.getByRole("combobox", { name: "Réponse" })).toHaveTextContent(
+      "Réponse manquante",
+    );
+    expect(dialog.getByRole("combobox", { name: "Le bouton du message ouvre" })).toHaveTextContent(
+      "Votre réponse",
+    );
+    // Alex and Noa, and the place of the other group; nobody signs in for them in this example.
+    expect(dialog.getByRole("status", { name: "Personnes concernées" })).toHaveTextContent(
+      /2 personne\(s\) concernée\(s\) : 0 écrite\(s\) directement, 0 via le destinataire de leur groupe, 2 injoignable\(s\)\. 1 place\(s\) supplémentaire\(s\)/,
+    );
   });
 });

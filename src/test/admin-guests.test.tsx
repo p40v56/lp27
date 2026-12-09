@@ -94,6 +94,7 @@ vi.mock("@/lib/wedding.functions", () => ({
   sendTestWhatsApp: vi.fn(),
   scheduleSend: vi.fn(),
   cancelScheduledSend: vi.fn(),
+  sendMessageTest: vi.fn(),
   createGuestInvitation: vi.fn(),
   issueInvitation: vi.fn(),
   guestInvitation: vi.fn(),

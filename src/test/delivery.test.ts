@@ -9,6 +9,8 @@ import {
 } from "@/lib/delivery-events";
 import {
   allRows,
+  audiencePlan,
+  deliveryNote,
   manualWhatsApp,
   messagePlan,
   networkErrorCode,
@@ -29,6 +31,7 @@ import {
   handleWhatsAppHook,
 } from "@/lib/notifications";
 import { readSettings, templateLanguageFor } from "@/lib/wedding-settings";
+import { everyone, writeStoredMessage } from "@/lib/message-spec";
 
 type Row = Record<string, unknown>;
 
@@ -871,6 +874,317 @@ describe("Messages programmed for later", () => {
     });
     expect(await runDueSends(db, "https://site.example")).toMatchObject({ sent: 2, remaining: 0 });
     expect(sent).toHaveLength(7);
+  });
+});
+
+describe("A message with an audience", () => {
+  const channels = ["email", "whatsapp"] as ("email" | "whatsapp")[];
+  // Camille signs in for the group, in French; Alex gave a number that agreed; Sam gave
+  // nothing; Noa gave an address. The group reads English.
+  const family = (extra: Record<string, Row[]> = {}) =>
+    world({
+      wedding_guests: [
+        { id: "p1", name: "Camille", group_id: groupId, email: "", whatsapp: "" },
+        { id: "p2", name: "Alex", group_id: groupId, email: "", whatsapp: "+33611111111" },
+        { id: "p3", name: "Sam", group_id: groupId, email: "", whatsapp: "" },
+        { id: "p4", name: "Noa", group_id: groupId, email: "a@example.com", whatsapp: "" },
+      ],
+      event_eligibility: ["p1", "p2", "p3", "p4"].map((guest_id) => ({
+        guest_id,
+        event_id: "e1",
+      })),
+      wedding_responses: [{ guest_id: "p4", event_id: "e1", attending: true, group_id: groupId }],
+      ...extra,
+    });
+  const texts = {
+    fr: { subject: "Dress code", body: "Bonjour,\n\nle dress code est en ligne." },
+    en: { subject: "Dress code is out", body: "Hello,\n\nthe dress code is online." },
+  };
+
+  it("writes to each person at their own address or number, and names the others to who stands for the group", async () => {
+    const plan = await audiencePlan(fakeDb(family()), { channels }, everyone, true, "fr");
+    expect(plan.destinations).toEqual([
+      {
+        channel: "email",
+        destination: "camille@example.com",
+        status: "queued",
+        manual: false,
+        reason: "Pour : cette personne, Sam [sans coordonnées] [écrit à Camille]",
+        language: "fr",
+        line: "Ce message s’adresse à vous ainsi qu’à Sam. Nous n’avons pas de coordonnées pour leur écrire directement : merci de le leur transmettre.",
+      },
+      {
+        channel: "whatsapp",
+        destination: "+33611111111",
+        status: "queued",
+        manual: false,
+        reason: "Pour : cette personne [écrit à Alex]",
+        language: "en",
+        line: "",
+      },
+      {
+        channel: "email",
+        destination: "a@example.com",
+        status: "queued",
+        manual: false,
+        reason: "Pour : cette personne [écrit à Noa]",
+        language: "en",
+        line: "",
+      },
+    ]);
+    expect(plan.groupIds).toEqual([groupId]);
+    expect(plan.reach).toEqual({
+      people: 4,
+      places: 0,
+      direct: ["Camille", "Alex", "Noa"],
+      relayed: ["Sam"],
+      unreachable: [],
+    });
+    // The same through messagePlan, which only gives the destinations.
+    const same = await messagePlan(
+      fakeDb(family()),
+      { ...announcement, groups: [], audience: everyone },
+      true,
+    );
+    expect(same).toEqual(plan.destinations);
+  });
+
+  it("keeps to the people the audience means, and says what is missing to those who owe a reply", async () => {
+    // Those who said yes to the dinner: Noa alone.
+    const yes = await audiencePlan(
+      fakeDb(family()),
+      { channels },
+      { ...everyone, event: "e1" },
+      true,
+    );
+    expect(yes.destinations.map((d) => [d.destination, d.reason])).toEqual([
+      ["a@example.com", "Pour : cette personne [écrit à Noa]"],
+    ]);
+    // Sam alone, who gave nothing: Camille receives it for him, and is not thanked for a reply.
+    const one = await audiencePlan(
+      fakeDb(family()),
+      { channels },
+      { ...everyone, scope: "guests", guests: ["p3"] },
+      true,
+    );
+    expect(one.destinations.map((d) => [d.destination, d.reason, d.line])).toEqual([
+      [
+        "camille@example.com",
+        "Pour : Sam [sans coordonnées] [écrit à Camille]",
+        "Ce message s’adresse à Sam. Nous n’avons pas de coordonnées pour leur écrire directement : merci de le leur transmettre.",
+      ],
+    ]);
+    // Reply missing: a reminder, with its own note and sentence.
+    const missing = await audiencePlan(
+      fakeDb(family()),
+      { channels },
+      { ...everyone, reply: "missing" },
+      false,
+    );
+    expect(missing.destinations.map((d) => [d.destination, d.status, d.reason, d.line])).toEqual([
+      [
+        "camille@example.com",
+        "queued",
+        "Manque : sa réponse, Sam [sans coordonnées] [écrit à Camille]",
+        "Camille, il nous manque encore votre réponse, ainsi que celle de Sam. Nous n’avons pas de coordonnées pour leur écrire directement.",
+      ],
+      [
+        "+33611111111",
+        "skipped",
+        `${manualWhatsApp} · Manque : sa réponse [écrit à Alex]`,
+        "Alex, we are still missing your reply.",
+      ],
+    ]);
+    expect(missing.reach).toMatchObject({
+      people: 3,
+      direct: ["Camille", "Alex"],
+      relayed: ["Sam"],
+    });
+    // Nobody: no destination, and no group.
+    const nobody = await audiencePlan(
+      fakeDb(family()),
+      { channels },
+      { ...everyone, scope: "groups", groups: [] },
+      true,
+    );
+    expect(nobody).toMatchObject({ destinations: [], groupIds: [] });
+  });
+
+  it("respects an address that asked for nothing more, except for a reminder owed to who signs in", async () => {
+    const stopped = () =>
+      family({
+        wedding_contacts: [
+          {
+            id: "c9",
+            group_id: groupId,
+            channel: "email",
+            destination: "Camille@example.com",
+            consent_at: null,
+            opted_out: true,
+          },
+        ],
+      });
+    const news = await audiencePlan(fakeDb(stopped()), { channels: ["email"] }, everyone, true);
+    expect(news.destinations.map((d) => [d.destination, d.status, d.reason])).toEqual([
+      [
+        "camille@example.com",
+        "skipped",
+        "Désinscrit · Pour : cette personne, Alex, Sam [sans coordonnées] [écrit à Camille]",
+      ],
+      ["a@example.com", "queued", "Pour : cette personne [écrit à Noa]"],
+    ]);
+    const reminder = await audiencePlan(
+      fakeDb(stopped()),
+      { channels: ["email"] },
+      { ...everyone, reply: "missing" },
+      true,
+    );
+    expect(reminder.destinations.map((d) => [d.destination, d.status])).toEqual([
+      ["camille@example.com", "queued"],
+    ]);
+  });
+
+  const stored = (rows: Row[], kind = "announcement@dresscode") =>
+    family({
+      wedding_sends: [
+        {
+          id: "s1",
+          subject: "Dress code",
+          body: writeStoredMessage(texts, everyone),
+          kind,
+          group_ids: [groupId],
+          channels,
+          dry_run: false,
+          scheduled_at: null,
+        },
+      ],
+      wedding_deliveries: rows.map((row, index) => ({
+        id: `d${index + 1}`,
+        send_id: "s1",
+        status: "queued",
+        provider_id: null,
+        ...row,
+      })),
+    });
+
+  it("sends each reader the text of their language, with the sentence written for them, to the page chosen", async () => {
+    connect();
+    const sent = services();
+    const tables = stored([
+      {
+        channel: "email",
+        destination: "camille@example.com",
+        reason: "Pour : cette personne, Sam [sans coordonnées] [écrit à Camille]",
+      },
+      {
+        channel: "email",
+        destination: "a@example.com",
+        reason: "Pour : cette personne [écrit à Noa]",
+      },
+      {
+        channel: "whatsapp",
+        destination: "+33611111111",
+        reason: "Pour : cette personne [écrit à Alex]",
+      },
+    ]);
+    const step = await processSend(fakeDb(tables), "s1", "https://site.example");
+    expect(step).toMatchObject({ sent: 3, failed: 0, remaining: 0 });
+    const [french, english, chat] = sent;
+    // Camille signs in in French: French text, and she is told the message is for Sam too.
+    expect(french?.body).toMatchObject({ to: ["camille@example.com"], subject: "Dress code" });
+    expect(String(french?.body["html"])).toContain("le dress code est en ligne.");
+    expect(String(french?.body["html"])).toContain("Ce message s’adresse à vous ainsi qu’à Sam.");
+    expect(String(french?.body["html"])).toContain(">Dress code</a>");
+    // No personal link can be made here: the page chosen opens behind the sign-in.
+    expect(String(french?.body["html"])).toContain('href="https://site.example/reponse#dresscode"');
+    // Noa's address belongs to a group that reads English: English text, nothing added.
+    expect(english?.body).toMatchObject({ to: ["a@example.com"], subject: "Dress code is out" });
+    expect(String(english?.body["html"])).toContain("the dress code is online.");
+    expect(String(english?.body["html"])).not.toContain("This message is for");
+    expect(JSON.stringify(chat?.body)).toContain("Hello, the dress code is online.");
+    // The body kept for the send is never what a guest reads.
+    for (const message of sent) expect(JSON.stringify(message.body)).not.toContain('"v":2');
+  });
+
+  it("reads an address the administrators typed for a guest in the language of that guest's group", async () => {
+    connect();
+    const sent = services();
+    const tables = stored([{ channel: "email", destination: "Lou@example.com", reason: null }]);
+    // Lou's address was typed on the guests' page: no contact row was ever written for it.
+    tables["wedding_guests"]?.push({
+      id: "p5",
+      name: "Lou",
+      group_id: groupId,
+      email: "lou@example.com",
+      whatsapp: "",
+    });
+    await processSend(fakeDb(tables), "s1", "https://site.example");
+    expect(sent[0]?.body).toMatchObject({ to: ["Lou@example.com"], subject: "Dress code is out" });
+  });
+
+  it("keeps who a message speaks of when it fails, so that a retry says the same", async () => {
+    connect();
+    services(() => Response.json({ error: { message: "Refusé", code: 131037 } }, { status: 400 }));
+    const tables = stored([
+      {
+        channel: "whatsapp",
+        destination: "+33611111111",
+        reason: "Pour : cette personne, Sam [sans coordonnées] [écrit à Alex]",
+      },
+    ]);
+    await processSend(fakeDb(tables), "s1", "https://site.example");
+    const failed = tables["wedding_deliveries"]?.[0];
+    expect(failed).toMatchObject({ status: "failed" });
+    expect(String(failed?.["reason"])).toMatch(
+      /code 131037.* · Pour : cette personne, Sam \[sans coordonnées\] \[écrit à Alex\]$/,
+    );
+    expect(deliveryNote(String(failed?.["reason"]))).toBe(
+      "Pour : cette personne, Sam [sans coordonnées] [écrit à Alex]",
+    );
+    expect(deliveryNote("Refusé")).toBe("");
+    expect(deliveryNote(null)).toBe("");
+    expect(deliveryNote("Envoi interrompu · Manque : sa réponse")).toBe("Manque : sa réponse");
+  });
+
+  it("finds the people of a programmed message when its time has come, not when it was written", async () => {
+    connect();
+    const sent = services();
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const tables = family({
+      // Written when nobody had replied, for a group since removed from the audience's reach.
+      wedding_sends: [
+        {
+          id: "due",
+          subject: "Votre réponse",
+          body: writeStoredMessage(
+            { fr: { subject: "Votre réponse", body: "Pensez à répondre." } },
+            { ...everyone, reply: "missing" },
+          ),
+          kind: "reminder",
+          group_ids: [],
+          channels: ["email"],
+          dry_run: false,
+          scheduled_at: past,
+        },
+      ],
+      // Since then Camille and Alex have replied: only Sam is still awaited.
+      wedding_responses: [
+        { guest_id: "p4", event_id: "e1", attending: true, group_id: groupId },
+        { guest_id: "p1", event_id: "e1", attending: true, group_id: groupId },
+        { guest_id: "p2", event_id: "e1", attending: false, group_id: groupId },
+      ],
+    });
+    const run = await runDueSends(fakeDb(tables), "https://site.example");
+    expect(run).toEqual({ planned: 1, sent: 1, failed: 0, remaining: 0 });
+    expect(tables["wedding_sends"]?.[0]).toMatchObject({
+      group_ids: [groupId],
+      scheduled_at: null,
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toMatchObject({ to: ["camille@example.com"], subject: "Votre réponse" });
+    expect(String(sent[0]?.body["html"])).toContain(
+      "Camille, nous avons bien reçu votre réponse, merci ! Il nous manque encore celle de Sam.",
+    );
   });
 });
 

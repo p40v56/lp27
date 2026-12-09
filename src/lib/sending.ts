@@ -9,6 +9,9 @@ import { groupState, missingReplies, uniqueDestinations } from "./wedding-rules"
 import { readSettings, templateLanguageFor } from "./wedding-settings";
 import {
   awaitingLine,
+  awaitingPrefix,
+  concernsLine,
+  concernsPrefix,
   composeMail,
   mailLink,
   readAwaiting,
@@ -19,6 +22,16 @@ import {
   type MailKind,
 } from "./mail";
 import { groupReferent, reminderPlan } from "./reminders";
+import {
+  audienceKind,
+  audiencePeople,
+  audienceReach,
+  destinationLocale,
+  readStoredMessage,
+  textFor,
+  type Audience,
+  type MessageTexts,
+} from "./message-spec";
 import { recipientIdentityChanged } from "./invitation-input";
 import { whatsappParam, type DeliveryChange } from "./delivery-events";
 import type { WeddingLocale } from "./wedding-copy";
@@ -64,9 +77,27 @@ export type MessageInput = {
   body: string;
   channels: ("email" | "whatsapp")[];
   kind: MailKind;
-  /** For an announcement: the page of the guest space its link opens. */
+  /** The page of the guest space the link opens; left out, the page of the kind. */
   page?: LinkPage | undefined;
+  /**
+   * Who the message is meant for, person by person. With it, `groups` is not
+   * read and the kind follows the audience; without it, the message is one
+   * written before audiences existed and goes the way its kind always went.
+   */
+  audience?: Audience | undefined;
+  /** With an audience: the words in each language, to show what each reader gets. */
+  texts?: MessageTexts | undefined;
 };
+
+/** The part of a delivery's note that says who it speaks of: kept when a message fails or is retried. */
+export function deliveryNote(reason: string | null | undefined) {
+  const text = reason ?? "";
+  const at = [awaitingPrefix, concernsPrefix]
+    .map((prefix) => text.indexOf(prefix))
+    .filter((index) => index >= 0)
+    .sort((a, b) => a - b)[0];
+  return at === undefined ? "" : text.slice(at);
+}
 
 export const manualWhatsApp = "WhatsApp : envoi à la main";
 
@@ -78,6 +109,7 @@ export const manualWhatsApp = "WhatsApp : envoi à la main";
  * whatsappAuto: WhatsApp messages leave on their own (template approved, tested and switched on).
  */
 export async function messagePlan(c: Client, data: MessageInput, whatsappAuto: boolean) {
+  if (data.audience) return (await audiencePlan(c, data, data.audience, whatsappAuto)).destinations;
   const contacts =
     checked(await c.from("wedding_contacts").select("*").in("group_id", data.groups)) ?? [];
   const recipients =
@@ -160,9 +192,26 @@ export async function messagePlan(c: Client, data: MessageInput, whatsappAuto: b
       contacts,
     }).map((r) => ({ ...r, detail: writeAwaiting(r.awaiting) }));
   } else rows = contacts.map((r) => ({ ...r, detail: "" }));
+  return planDestinations(rows, data.channels, whatsappAuto);
+}
+
+type PlanRow = {
+  channel: string;
+  destination: string;
+  consent_at: string | null;
+  opted_out: boolean;
+  detail: string;
+};
+
+/** Each address and number once, with whether its message can leave on its own and why not. */
+function planDestinations<T extends PlanRow>(
+  rows: T[],
+  channels: ("email" | "whatsapp")[],
+  whatsappAuto: boolean,
+) {
   return uniqueDestinations(
     rows
-      .filter((r) => data.channels.includes(r.channel as "email" | "whatsapp"))
+      .filter((r) => channels.includes(r.channel as "email" | "whatsapp"))
       .map((r) => {
         const whatsapp = r.channel === "whatsapp";
         const blocked = r.opted_out
@@ -180,6 +229,119 @@ export async function messagePlan(c: Client, data: MessageInput, whatsappAuto: b
         };
       }),
   );
+}
+
+/**
+ * Who a message with an audience goes to. Each person meant is written to at
+ * an address or number of their own; those who gave none are named to the
+ * first recipient of their group, who is told the message is for them too when
+ * it is. Returns, beside the destinations: the groups concerned, how the people
+ * are reached (by name), and for each destination its language and the
+ * sentence the site adds there.
+ */
+export async function audiencePlan(
+  c: Client,
+  data: Pick<MessageInput, "channels">,
+  audience: Audience,
+  whatsappAuto: boolean,
+  fallback: WeddingLocale = "fr",
+) {
+  const [groups, guests, eligibility, responses, slots, events, recipients, contacts] =
+    await Promise.all([
+      c.from("invitation_groups").select("id,preferred_language"),
+      allRows((from, to) =>
+        c
+          .from("wedding_guests")
+          .select("id,name,group_id,email,whatsapp")
+          .order("id")
+          .range(from, to),
+      ),
+      allRows((from, to) =>
+        c.from("event_eligibility").select("*").order("guest_id").order("event_id").range(from, to),
+      ),
+      allRows((from, to) =>
+        c
+          .from("wedding_responses")
+          .select("guest_id,event_id,attending,group_id")
+          .order("id")
+          .range(from, to),
+      ),
+      c.from("wedding_plus_ones").select("group_id,state,guest_id"),
+      c.from("wedding_events").select("id,name").eq("published", true),
+      c
+        .from("invitation_recipients")
+        .select("name,sign_in_email,group_id,preferred_language,recipient_slot,revoked_at")
+        .is("revoked_at", null),
+      c.from("wedding_contacts").select("*"),
+    ]);
+  const allGroups = checked(groups) ?? [],
+    allSlots = checked(slots) ?? [],
+    allRecipients = checked(recipients) ?? [],
+    allContacts = checked(contacts) ?? [];
+  const people = audiencePeople(audience, {
+    groups: allGroups,
+    guests,
+    events: checked(events) ?? [],
+    eligibility,
+    responses,
+    slots: allSlots,
+  });
+  const reach = audienceReach(people, {
+    channels: data.channels,
+    recipients: allRecipients,
+    guests,
+    contacts: allContacts,
+  });
+  const reminder = audienceKind(audience) === "reminder";
+  const low = (value: string) => value.toLowerCase();
+  const rows = reach.rows.map((r) => {
+    // "Has replied" is said in a reminder only.
+    const awaiting = reminder ? r.awaiting : { ...r.awaiting, answered: false };
+    return {
+      ...r,
+      awaiting,
+      // A reminder is owed to whoever signs in; any other message respects an address that asked for nothing more.
+      opted_out:
+        r.opted_out ||
+        (!reminder &&
+          allContacts.some(
+            (contact) =>
+              contact.channel === r.channel &&
+              low(contact.destination) === low(r.destination) &&
+              contact.opted_out,
+          )),
+      detail: writeAwaiting(awaiting, reminder ? "reply" : "message"),
+    };
+  });
+  const name = (guestId: string) =>
+    (guests.find((guest) => guest.id === guestId)?.name ?? "").replace(/\s+/g, " ").trim();
+  const places = { recipients: allRecipients, contacts: allContacts, guests, groups: allGroups };
+  const destinations = planDestinations(rows, data.channels, whatsappAuto).map((d) => {
+    const language = destinationLocale(d.channel, d.destination, places, fallback);
+    const awaiting = rows.find(
+      (r) => r.channel === d.channel && low(r.destination) === low(d.destination),
+    )?.awaiting;
+    return {
+      ...d,
+      language,
+      line: awaiting
+        ? reminder
+          ? awaitingLine(language, awaiting)
+          : concernsLine(language, awaiting)
+        : "",
+    };
+  });
+  return {
+    destinations,
+    groupIds: [...new Set(rows.map((r) => r.groupId))],
+    reach: {
+      people: reach.people,
+      places: reach.places,
+      direct: reach.direct.map(name),
+      relayed: reach.relayed.map(name),
+      unreachable: reach.unreachable.map(name),
+    },
+  };
 }
 
 /** What stands between the settings and a real e-mail; empty when everything is ready. */
@@ -587,6 +749,8 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
     return { sent: 0, failed: 0, slowed: false, remaining: 0, blocked: "" };
   }
   const { kind, page } = readSendKind(send.kind);
+  // A message written in several languages: each reader gets the text in theirs.
+  const stored = readStoredMessage(send.body);
   const waiting =
     checked(
       await c
@@ -621,6 +785,15 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
           .select("group_id,channel,destination,consent_at,opted_out")
           .in("group_id", send.group_ids),
       ) ?? []);
+  // An address typed for a guest by the administrators belongs to that guest's group too.
+  const owners = none
+    ? []
+    : (checked(
+        await c
+          .from("wedding_guests")
+          .select("group_id,email,whatsapp")
+          .in("group_id", send.group_ids),
+      ) ?? []);
   let sent = 0,
     failed = 0,
     slowed = false;
@@ -633,7 +806,12 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
       checked(
         await c
           .from("wedding_deliveries")
-          .update({ status: "failed", reason: "Envoi interrompu avant confirmation" })
+          .update({
+            status: "failed",
+            reason: ["Envoi interrompu avant confirmation", deliveryNote(delivery.reason)]
+              .filter(Boolean)
+              .join(" · "),
+          })
           .eq("id", delivery.id)
           .eq("status", "queued")
           .select("id"),
@@ -647,13 +825,32 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
     const contact = contacts.find(
       (r) => r.channel === delivery.channel && r.destination === delivery.destination,
     );
-    const group = groups.find((g) => g.id === (recipient?.group_id ?? contact?.group_id));
+    const owner = owners.find(
+      (guest) =>
+        !!(whatsapp ? guest.whatsapp : guest.email) &&
+        (whatsapp ? guest.whatsapp : (guest.email ?? "").toLowerCase()) ===
+          (whatsapp ? delivery.destination : delivery.destination.toLowerCase()),
+    );
+    const group = groups.find(
+      (g) => g.id === (recipient?.group_id ?? contact?.group_id ?? owner?.group_id),
+    );
     const language =
       locale(recipient?.preferred_language) ??
       locale(group?.preferred_language) ??
       config.defaultLanguage;
+    const words = stored
+      ? textFor(stored.texts, language, config.defaultLanguage)
+      : { subject: send.subject, body: send.body };
+    // What the site adds for this reader: the replies still awaited, or who else the message is for.
     const awaiting = kind === "reminder" ? readAwaiting(delivery.reason) : null;
-    const missing = awaiting ? awaitingLine(language, awaiting) : "";
+    const concerns = kind === "reminder" ? null : readAwaiting(delivery.reason, "message");
+    const missing = awaiting
+      ? awaitingLine(language, awaiting)
+      : concerns
+        ? concernsLine(language, concerns)
+        : "";
+    // Who this message speaks of is kept whatever happens to it, so that a retry says the same.
+    const note = deliveryNote(delivery.reason);
     // Someone who withdrew their agreement since the message was prepared receives nothing.
     // (An invitation or a reminder to a sign-in address is not written to a contact.)
     const personalMail = !whatsapp && !!recipient && (kind === "invitation" || kind === "reminder");
@@ -668,7 +865,7 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
       checked(
         await c
           .from("wedding_deliveries")
-          .update({ status: "skipped", reason: withdrawn })
+          .update({ status: "skipped", reason: [withdrawn, note].filter(Boolean).join(" · ") })
           .eq("id", delivery.id),
       );
       continue;
@@ -696,7 +893,7 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
           to: delivery.destination,
           template: config.whatsappTemplate,
           language: templateLanguageFor(config, language),
-          text: missing ? `${send.body} ${missing}` : send.body,
+          text: missing ? `${words.body} ${missing}` : words.body,
           link,
         });
       } else {
@@ -704,8 +901,8 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
           kind,
           page,
           personal: !!token,
-          subject: send.subject,
-          body: send.body,
+          subject: words.subject,
+          body: words.body,
           locale: language,
           link,
           coupleNames: config.coupleNames,
@@ -749,7 +946,10 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
       checked(
         await c
           .from("wedding_deliveries")
-          .update({ status: "failed", reason: outcome.error.slice(0, 500) })
+          .update({
+            status: "failed",
+            reason: [outcome.error.slice(0, 500), note].filter(Boolean).join(" · "),
+          })
           .eq("id", delivery.id),
       );
     }
@@ -792,20 +992,37 @@ export async function runDueSends(c: Client, requestOrigin: string, limit = send
         []
       ).length > 0;
     if (!(await started())) {
-      const destinations = await messagePlan(
-        c,
-        {
-          groups: send.group_ids,
-          subject: send.subject,
-          body: send.body,
-          channels: send.channels.filter(
-            (channel): channel is "email" | "whatsapp" =>
-              channel === "email" || channel === "whatsapp",
-          ),
-          kind: readSendKind(send.kind).kind,
-        },
-        !whatsappBlock(settings),
+      const channels = send.channels.filter(
+        (channel): channel is "email" | "whatsapp" => channel === "email" || channel === "whatsapp",
       );
+      // A message with an audience finds its people now: the groups it concerns are those of today.
+      const audience = readStoredMessage(send.body)?.audience;
+      const found = audience
+        ? await audiencePlan(
+            c,
+            { channels },
+            audience,
+            !whatsappBlock(settings),
+            readSettings(settings).defaultLanguage,
+          )
+        : null;
+      if (found)
+        checked(
+          await c.from("wedding_sends").update({ group_ids: found.groupIds }).eq("id", send.id),
+        );
+      const destinations =
+        found?.destinations ??
+        (await messagePlan(
+          c,
+          {
+            groups: send.group_ids,
+            subject: send.subject,
+            body: send.body,
+            channels,
+            kind: readSendKind(send.kind).kind,
+          },
+          !whatsappBlock(settings),
+        ));
       const rows = destinations.length
         ? destinations.map((d) => ({
             channel: d.channel,

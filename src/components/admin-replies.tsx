@@ -349,10 +349,8 @@ export function ReplyDashboard({
             <MessageManager
               data={data}
               preset={{
-                kind: "reminder",
-                groups: toChase.map((g) => g.id),
-                subject: "Votre réponse à notre invitation",
-                body: "Bonjour,\n\nNous n’avons pas encore toutes les réponses à notre invitation. Le bouton ci-dessous ouvre directement la page pour répondre, en quelques instants.\n\nMerci !",
+                goal: "remind",
+                audience: { scope: "groups", groups: toChase.map((g) => g.id) },
               }}
             />
           )}
