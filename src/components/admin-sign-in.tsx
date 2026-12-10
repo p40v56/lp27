@@ -2,12 +2,13 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Save, ShieldCheck, Smartphone, UserRound } from "lucide-react";
-import { Panel } from "./admin-panel";
+import { Panel, Proof } from "./admin-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "./wedding-fields";
 import { saveAdminPhone } from "@/lib/admin.functions";
+import { sendTestCode } from "@/lib/wedding.functions";
 import { readSettings } from "@/lib/wedding-settings";
 import { supabase } from "@/integrations/supabase/client";
 import type { ManagementData, ManageInput } from "@/lib/wedding.functions";
@@ -34,6 +35,10 @@ export function SignInSettings({
 }) {
   const cache = useQueryClient();
   const savePhone = useServerFn(saveAdminPhone);
+  const tryCode = useServerFn(sendTestCode);
+  const connected = data.sendingStatus?.whatsapp === true;
+  const [testNumber, setTestNumber] = useState("");
+  const [codeNote, setCodeNote] = useState("");
   const settings = readSettings(data.settings);
   const [template, setTemplate] = useState(settings.codeTemplate);
   const [userId, setUserId] = useState("");
@@ -55,6 +60,8 @@ export function SignInSettings({
     };
   }, []);
   useEffect(() => setPhone(recorded), [recorded]);
+  // The test goes to the administrator's own number by default.
+  useEffect(() => setTestNumber((typed) => typed || recorded), [recorded]);
 
   async function changeTwoStep(required: boolean) {
     if (
@@ -71,6 +78,22 @@ export function SignInSettings({
   async function saveTemplate(event: FormEvent) {
     event.preventDefault();
     await act({ kind: "settings", values: { codeTemplate: template.trim() } });
+  }
+  /** Sends a made-up code with the code template: the only proof that WhatsApp accepts it. */
+  async function testCode() {
+    setWorking(true);
+    setCodeNote("");
+    try {
+      const sent = await tryCode({ data: { number: testNumber.trim() } });
+      await cache.invalidateQueries({ queryKey: ["wedding-management"] });
+      setCodeNote(
+        `Code de test accepté par WhatsApp pour le ${sent.to} (123456, sans effet). Vérifiez qu’il arrive bien, puis activez le code par téléphone.`,
+      );
+    } catch (error) {
+      setCodeNote(error instanceof Error && error.message ? error.message : "Test impossible.");
+    } finally {
+      setWorking(false);
+    }
   }
   async function saveNumber(event: FormEvent) {
     event.preventDefault();
@@ -137,11 +160,73 @@ export function SignInSettings({
             Enregistrer le modèle
           </Button>
         </form>
+        <div className="mt-6 grid max-w-xl items-end gap-4 sm:grid-cols-[1fr_auto]">
+          <Field label="Numéro WhatsApp qui reçoit le code de test">
+            <Input
+              type="tel"
+              placeholder="+33 6 12 34 56 78"
+              value={testNumber}
+              maxLength={30}
+              onChange={(e) => setTestNumber(e.target.value)}
+            />
+          </Field>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={
+              busy ||
+              working ||
+              !connected ||
+              !settings.codeTemplate ||
+              template.trim() !== settings.codeTemplate ||
+              !testNumber.trim()
+            }
+            onClick={() => void testCode()}
+          >
+            <Smartphone />
+            {working ? "Envoi du test…" : "M’envoyer un code de test"}
+          </Button>
+        </div>
+        {codeNote && (
+          <p role="status" className="mt-4 border-l-2 border-stationery-gold pl-4 text-sm">
+            {codeNote}
+          </p>
+        )}
+        <ul className="mt-5 grid gap-2" aria-label="Où en est le code par téléphone">
+          <li>
+            <Proof
+              done={connected}
+              yes="Compte WhatsApp Business relié au projet"
+              no="Compte WhatsApp Business pas encore relié au projet (connecteur absent)"
+            />
+          </li>
+          <li>
+            <Proof
+              done={settings.whatsappVerified}
+              yes="Le numéro du mariage envoie : un message de test est passé"
+              no="Le numéro du mariage n’a encore rien pu envoyer : faites d’abord passer le test de Messages → Réglages WhatsApp"
+            />
+          </li>
+          <li>
+            <Proof
+              done={!!settings.codeTemplate}
+              yes={`Modèle des codes enregistré : ${settings.codeTemplate}`}
+              no="Aucun modèle des codes enregistré : créez-le chez Meta, puis indiquez son nom ci-dessus"
+            />
+          </li>
+          <li>
+            <Proof
+              done={settings.codeVerified}
+              yes="Modèle des codes prouvé par un code de test"
+              no="Modèle des codes pas encore prouvé par un code de test"
+            />
+          </li>
+        </ul>
         <label className="mt-5 flex items-start gap-3 text-sm">
           <Checkbox
             className="mt-0.5"
             checked={settings.phoneCodes}
-            disabled={busy || (!settings.codeTemplate && !settings.phoneCodes)}
+            disabled={busy || (!settings.codeVerified && !settings.phoneCodes)}
             onCheckedChange={(v) =>
               void act({ kind: "settings", values: { phoneCodes: v === true } })
             }

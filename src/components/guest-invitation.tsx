@@ -20,6 +20,7 @@ import { invitationDesignCopy } from "@/lib/invitation-design-copy";
 import { Seating, Memories, type SeatingData } from "./guest-extras";
 import { LanguageChoice } from "./language-choice";
 import { ProgrammeTimeline } from "./programme-timeline";
+import { spaceTitle } from "@/lib/site-description";
 import garden from "@/assets/public-garden.asset.json";
 
 export type InvitationView = "card" | "space";
@@ -217,6 +218,24 @@ export function PrivateInvitation({
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, [preview, section, current, pageIds, home]);
+
+  // Each page of the space bears, in the browser tab, the title the administrators gave it.
+  useEffect(() => {
+    if (preview || section || current !== "space") return;
+    let alive = true;
+    void import("@/lib/site.functions")
+      .then((site) => site.siteInfoOnce())
+      .then((site) => {
+        const title = spaceTitle(page, site);
+        if (alive && title) document.title = title;
+      })
+      .catch(() => {
+        // The tab keeps the title it had.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [preview, section, current, page]);
 
   function openPage(id: string) {
     // In the administrators' preview the address is left alone.

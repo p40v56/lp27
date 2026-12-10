@@ -12,7 +12,7 @@ import { SongPicker } from "./guest-rsvp";
 import { guestCopy } from "@/lib/guest-copy";
 import { invitationDesignCopy } from "@/lib/invitation-design-copy";
 import { guestContactInput, availableCompanionSlots } from "@/lib/guest-contact-input";
-import { guestText, promisesSong } from "@/lib/wedding-rules";
+import { guestText, normalizeContact, promisesSong } from "@/lib/wedding-rules";
 import {
   saveGroupMessage,
   saveGuestContact,
@@ -66,6 +66,7 @@ export function GroupRsvp({ data, locale }: { data: InvitationData; locale: Wedd
   // The note is behind one line until it is wanted; a note already written shows at once.
   const [noteOpen, setNoteOpen] = useState(!!data.groupMessage);
   const people = useRef(new Map<string, PersonHandle>());
+  const form = useRef<HTMLFormElement>(null);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -133,6 +134,13 @@ export function GroupRsvp({ data, locale }: { data: InvitationData; locale: Wedd
       setMessage(copy.saved);
       setEditing(false);
     } else if (!outcomes.includes("conflict")) setMessage(copy.checkRows);
+    // Something is missing in a card: show the first field to fill, rather than leave it to be found.
+    if (outcomes.includes("invalid"))
+      requestAnimationFrame(() => {
+        const field = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+        field?.scrollIntoView?.({ block: "center" });
+        field?.focus({ preventScroll: true });
+      });
   }
 
   async function add(e: FormEvent) {
@@ -186,7 +194,7 @@ export function GroupRsvp({ data, locale }: { data: InvitationData; locale: Wedd
         </p>
       )}
       {showForm ? (
-        <form onSubmit={saveAll} noValidate>
+        <form ref={form} onSubmit={saveAll} noValidate>
           <div className="reply-cards">
             {active.map((g, index) => (
               <PersonReply
@@ -466,8 +474,35 @@ function PersonReply({
   const [opened, setOpened] = useState(first);
   const shown = events.length > 0 && (opened || coming !== null);
   const [naming, setNaming] = useState(() => !firstName.trim() || !lastName.trim());
-  // A reply needs an address or a number: with neither, the fold starts open.
-  const [contactOpen, setContactOpen] = useState(() => !email.trim() && !whatsapp.trim());
+  // A guest's reply needs an address and a number, both theirs to give. An administrator
+  // answering for someone needs one of the two, as the person may have only that.
+  const staff = !data.recipient;
+  const valid = (channel: "email" | "whatsapp", value: string) => {
+    try {
+      return !!normalizeContact(channel, value);
+    } catch {
+      return false;
+    }
+  };
+  const emailFault = !email.trim()
+    ? staff && whatsapp.trim()
+      ? ""
+      : "missing"
+    : valid("email", email)
+      ? ""
+      : "invalid";
+  const phoneFault = !whatsapp.trim()
+    ? staff && email.trim()
+      ? ""
+      : "missing"
+    : valid("whatsapp", fullNumber())
+      ? ""
+      : "invalid";
+  const consentFault = !!whatsapp.trim() && !consent;
+  // What is missing is marked only once saving was tried, and for as long as it is missing.
+  const [flagged, setFlagged] = useState(false);
+  // With something still to give, the fold starts open.
+  const [contactOpen, setContactOpen] = useState(() => !!emailFault || !!phoneFault);
   const conflictEvent = conflict ? events.find((e) => e.id === conflict.eventId) : undefined;
 
   // A number typed without its country code takes the calling code chosen beside it.
@@ -500,13 +535,23 @@ function PersonReply({
       whatsapp: fullNumber(),
       consent,
     });
-    if (!input.success) {
-      setMessage(whatsapp && !consent ? copy.consentRequired : c.contactRequired);
-      // What is missing is shown, not left behind a fold.
+    if (!input.success || emailFault || phoneFault) {
+      setMessage(
+        emailFault || phoneFault
+          ? staff
+            ? c.contactRequired
+            : copy.contactBoth
+          : consentFault
+            ? copy.consentRequired
+            : c.contactRequired,
+      );
+      // What is missing is shown and marked, not left behind a fold.
+      setFlagged(true);
       setContactOpen(true);
       if (!firstName.trim() || !lastName.trim()) setNaming(true);
       return "invalid";
     }
+    setFlagged(false);
     try {
       await contact({ data: input.data });
       for (const event of events) {
@@ -760,57 +805,95 @@ function PersonReply({
               onClick={() => setContactOpen((value) => !value)}
             >
               <ChevronDown aria-hidden="true" />
-              <span>{copy.contactRow}</span>
+              <span>
+                {copy.contactRow}
+                {!staff && <em> · {copy.contactNeeded}</em>}
+              </span>
             </button>
             {contactOpen && (
               <div className="reply-contact-body">
                 <div className="reply-contact-grid">
-                  <Input
-                    type="email"
-                    dir="ltr"
-                    aria-label={`${copy.email} — ${guest.name}`}
-                    placeholder={copy.email}
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    maxLength={254}
-                  />
-                  <div className="flex gap-2" dir="ltr">
+                  <div className="reply-field" data-fault={flagged && !!emailFault}>
                     <Input
-                      className="w-20 shrink-0"
-                      aria-label={`${copy.callingCode} — ${guest.name}`}
-                      list={`calling-codes-${guest.id}`}
-                      inputMode="tel"
-                      value={code}
-                      onChange={(e) => setCode(e.target.value)}
-                      maxLength={5}
+                      type="email"
+                      dir="ltr"
+                      aria-label={`${copy.email} — ${guest.name}`}
+                      aria-invalid={flagged && !!emailFault}
+                      aria-describedby={
+                        flagged && emailFault ? `email-fault-${guest.id}` : undefined
+                      }
+                      placeholder={copy.email}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      maxLength={254}
                     />
-                    <datalist id={`calling-codes-${guest.id}`}>
-                      {callingCodes.map((value) => (
-                        <option key={value} value={value} />
-                      ))}
-                    </datalist>
-                    <Input
-                      type="tel"
-                      className="min-w-0 flex-1"
-                      aria-label={`${copy.whatsapp} — ${guest.name}`}
-                      placeholder={copy.whatsapp}
-                      value={whatsapp}
-                      onChange={(e) => setWhatsapp(e.target.value)}
-                      maxLength={40}
-                    />
+                    {flagged && emailFault && (
+                      <p id={`email-fault-${guest.id}`} className="reply-fault">
+                        {emailFault === "missing" ? copy.missingEmail : copy.invalidEmail}
+                      </p>
+                    )}
+                  </div>
+                  <div className="reply-field" data-fault={flagged && !!phoneFault}>
+                    <div className="flex gap-2" dir="ltr">
+                      <Input
+                        className="w-20 shrink-0"
+                        aria-label={`${copy.callingCode} — ${guest.name}`}
+                        list={`calling-codes-${guest.id}`}
+                        inputMode="tel"
+                        value={code}
+                        onChange={(e) => setCode(e.target.value)}
+                        maxLength={5}
+                      />
+                      <datalist id={`calling-codes-${guest.id}`}>
+                        {callingCodes.map((value) => (
+                          <option key={value} value={value} />
+                        ))}
+                      </datalist>
+                      <Input
+                        type="tel"
+                        className="min-w-0 flex-1"
+                        aria-label={`${copy.whatsapp} — ${guest.name}`}
+                        aria-invalid={flagged && !!phoneFault}
+                        aria-describedby={
+                          flagged && phoneFault ? `phone-fault-${guest.id}` : undefined
+                        }
+                        placeholder={copy.whatsapp}
+                        value={whatsapp}
+                        onChange={(e) => setWhatsapp(e.target.value)}
+                        maxLength={40}
+                      />
+                    </div>
+                    {flagged && phoneFault && (
+                      <p id={`phone-fault-${guest.id}`} className="reply-fault">
+                        {phoneFault === "missing" ? copy.missingPhone : copy.invalidPhone}
+                      </p>
+                    )}
                   </div>
                 </div>
                 {whatsapp && (
-                  <label className="flex items-start gap-3 text-sm">
-                    <Checkbox checked={consent} onCheckedChange={(v) => setConsent(v === true)} />
-                    {copy.consent}
+                  <label
+                    className="reply-consent flex items-start gap-3 text-sm"
+                    data-fault={flagged && consentFault}
+                  >
+                    <Checkbox
+                      checked={consent}
+                      aria-invalid={flagged && consentFault}
+                      onCheckedChange={(v) => setConsent(v === true)}
+                    />
+                    <span>
+                      {copy.consent}
+                      {flagged && consentFault && (
+                        <span className="reply-fault block">{copy.consentRequired}</span>
+                      )}
+                    </span>
                   </label>
                 )}
                 <p className="text-xs leading-5 text-muted-foreground">{copy.notice}</p>
               </div>
             )}
           </div>
-          {message && (
+          {/* A complaint about the contact details goes away with what it was about. */}
+          {message && (!flagged || !!emailFault || !!phoneFault || consentFault) && (
             <p role="alert" className="text-sm text-destructive">
               {message}
             </p>

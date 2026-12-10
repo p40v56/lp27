@@ -12,9 +12,11 @@ import { allRows, audiencePlan, checked, codeSession, deliverEmail, deliveryNote
 import { codeTooSoon, phoneCodeBlock, phoneNumber, recipientForNumber } from './sign-in';
 import { dressImageLimit, driveDestination, driveMinutesLimit, drivesCredited, isSiteFile, pageTextLimit, placeLimit, readDressCode, readDrives, readTravel, shortTextLimit, stayDrive, stayLimit, validDressImage, validPageId, validStanding, validTravelImage, validWebsite } from './site-pages';
 import { fillDrives } from './travel-drives';
+import { readSiteDescription, siteDescriptionLimit, siteImageTypes, sitePages, siteTitleLimit } from './site-description';
+import { forgetSiteInfo } from './site.functions';
 import { composedRow, messageLocales, replyFilters, textFor, type MessageTexts } from './message-spec';
 import { invitationInput, recipientIdentityChanged } from './invitation-input';
-import { guestContactInput } from './guest-contact-input';
+import { bothContacts, guestContactInput } from './guest-contact-input';
 import type { Database } from '@/integrations/supabase/types';
 
 const locales = z.enum(['fr','en','ar','ar-Latn']);
@@ -152,7 +154,11 @@ export const saveGuestResponse = createServerFn({method:'POST'}).middleware([req
   .inputValidator((input:unknown)=>z.object({guestId:uuid,eventId:uuid,attending:z.boolean(),meal:z.string().max(200),dietary:z.string().max(1000),name:z.string().max(200),version:z.number().int().min(0)}).parse(input))
   .handler(async({data,context})=>{const guest=required(checked(await context.supabase.from('wedding_guests').select('email,whatsapp').eq('id',data.guestId).single()));if(!guest.email&&!guest.whatsapp)throw new Error('E-mail ou WhatsApp requis.');return checked(await context.supabase.rpc('wedding_save_response',{p_guest:data.guestId,p_event:data.eventId,p_attending:data.attending,p_meal:data.meal,p_dietary:data.dietary,p_name:data.name,p_version:data.version}));});
 
-export const saveGuestContact=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator((input:unknown)=>guestContactInput.parse(input)).handler(async({data,context})=>checked(await context.supabase.rpc('wedding_save_guest_contact',{p_guest:data.guestId,p_first:data.firstName,p_last:data.lastName,p_email:data.email?normalizeContact('email',data.email):'',p_whatsapp:data.whatsapp?normalizeContact('whatsapp',data.whatsapp):'',p_consent:data.consent})));
+// A guest gives an address and a number for each person; an administrator answering for someone may know only one.
+export const saveGuestContact=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator((input:unknown)=>guestContactInput.parse(input)).handler(async({data,context})=>{
+  if(!bothContacts(data)&&(await context.supabase.rpc('wedding_is_admin')).data!==true) throw new Error('E-mail et numéro de téléphone requis pour chaque personne.');
+  return checked(await context.supabase.rpc('wedding_save_guest_contact',{p_guest:data.guestId,p_first:data.firstName,p_last:data.lastName,p_email:data.email?normalizeContact('email',data.email):'',p_whatsapp:data.whatsapp?normalizeContact('whatsapp',data.whatsapp):'',p_consent:data.consent}));
+});
 
 export const savePlusOne = createServerFn({method:'POST'}).middleware([requireSupabaseAuth])
   .inputValidator((input:unknown)=>z.object({id:uuid,name:z.string().trim().max(200),declined:z.boolean(),version:z.number().int().positive()}).parse(input))
@@ -348,6 +354,9 @@ export const manageWedding = createServerFn({method:'POST'}).middleware([require
       // A code by phone needs the template that carries it; without one, the choice is switched off again.
       const codeTemplate=data.values.codeTemplate??before.codeTemplate;
       if(data.values.phoneCodes&&!codeTemplate) throw new Error('Indiquez d’abord le nom du modèle des codes de connexion.');
+      // A new code template must prove itself with a test code before any real code leaves with it.
+      if(data.values.codeTemplate!==undefined&&data.values.codeTemplate!==before.codeTemplate) { changes['whatsapp_code_verified']=false; changes['phone_codes_enabled']=false; }
+      if(data.values.phoneCodes&&!(before.codeVerified&&changes['whatsapp_code_verified']!==false)) throw new Error('Envoyez d’abord un code de test réussi.');
       if(data.values.codeTemplate===''&&before.phoneCodes&&data.values.phoneCodes!==true) changes['phone_codes_enabled']=false;
       // Giving up the second sign-in step is only accepted from a session that passed it.
       if(data.values.adminTwoStep===false&&before.adminTwoStep&&context.claims['aal']!=='aal2') throw new Error('Désactiver la seconde vérification demande une session qui l’a passée.');
@@ -532,6 +541,51 @@ export const retrySend = createServerFn({method:'POST'}).middleware([requireSupa
    const failed=checked(await c.from('wedding_deliveries').select('id,reason').eq('send_id',data.sendId).eq('status','failed'))??[];
    for(const delivery of failed) checked(await c.from('wedding_deliveries').update({status:'queued',reason:deliveryNote(delivery.reason)||null}).eq('id',delivery.id).eq('status','failed'));
    return {queued:true};
+ });
+
+// What the site says of itself to anyone: a title for each page, one sentence, a thumbnail. Public by
+// nature (link previews show it before any sign-in), so it is saved apart, by its own function.
+export const saveSiteDescription = createServerFn({method:'POST'}).middleware([requireSupabaseAuth])
+ .inputValidator((input:unknown)=>z.object({titles:z.partialRecord(z.enum(sitePages),z.string().trim().max(siteTitleLimit)),description:z.string().trim().max(siteDescriptionLimit),image:z.union([z.literal('keep'),z.literal('remove'),z.object({type:z.enum(siteImageTypes),base64:z.string().max(7*1024*1024)})])}).parse(input))
+ .handler(async({data,context})=>{
+   const c=context.supabase;await assertAdmin(c);
+   const current=await readValues(c);
+   const before=readSiteDescription(current);
+   const {supabaseAdmin}=await import('@/integrations/supabase/client.server');
+   let image=before.image, imageType: string=before.imageType;
+   if(data.image==='remove') { image='';imageType=''; }
+   else if(data.image!=='keep') {
+     const {bytes,genuine}=pictureBytes(data.image.type,data.image.base64);
+     if(!bytes.length||bytes.length>programmeImageLimit) throw new Error('Image trop volumineuse : 5 Mo maximum.');
+     if(!genuine) throw new Error('Le fichier ne correspond pas à une image JPEG, PNG ou WebP.');
+     image=`site/${crypto.randomUUID()}`;imageType=data.image.type;
+     checked(await supabaseAdmin.storage.from('wedding-private').upload(image,bytes,{contentType:imageType}));
+   }
+   const titles=Object.fromEntries(Object.entries(data.titles).filter(([,title])=>title));
+   // The settings are read again just before writing: another change made meanwhile is kept.
+   checked(await c.from('wedding_settings').update({values:{...valuesObject(await readValues(c)),site_description:{titles,description:data.description,image,imageType}}}).eq('id',true));
+   if(before.image&&before.image!==image) await supabaseAdmin.storage.from('wedding-private').remove([before.image]);
+   forgetSiteInfo();
+   return readSiteDescription({site_description:{titles,description:data.description,image,imageType}});
+ });
+
+// Sends a made-up code with the template of the sign-in codes, to prove that WhatsApp accepts it:
+// the name, the language, the "copy the code" button. Nothing is signed in with that code.
+export const sendTestCode = createServerFn({method:'POST'}).middleware([requireSupabaseAuth])
+ .inputValidator((input:unknown)=>z.object({number:z.string().trim().min(4).max(30)}).parse(input))
+ .handler(async({data,context})=>{
+   const c=context.supabase;await assertAdmin(c);
+   const current=await readValues(c);
+   const config=readSettings(current);
+   if(!whatsappConnected()) throw new Error('WhatsApp Business n’est pas relié au projet.');
+   if(!config.codeTemplate) throw new Error('Enregistrez d’abord le nom du modèle des codes de connexion.');
+   const language=templateLanguageFor(config,config.defaultLanguage);
+   if(!language) throw new Error('Indiquez au moins un code de langue dans Messages → Réglages WhatsApp.');
+   const to=normalizeContact('whatsapp',data.number);
+   const outcome=await deliverWhatsApp({to,template:config.codeTemplate,language,code:'123456'});
+   if(!outcome.ok) throw new Error(outcome.error);
+   checked(await c.from('wedding_settings').update({values:{...valuesObject(current),whatsapp_code_verified:true}}).eq('id',true));
+   return {to};
  });
 
 // Sends the message being written to the administrator's own address, in one language, so that

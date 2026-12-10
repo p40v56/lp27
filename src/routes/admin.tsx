@@ -17,6 +17,18 @@ export const Route = createFileRoute("/admin")({
   component:AdminPortal,
 });
 
+/**
+ * The second step was switched off in the settings and is asked for all the same: the rule is
+ * kept by the database, which follows the setting only once its update was run. Said here, where
+ * the administrator meets it, with what to do.
+ */
+function SecondStepNotice() {
+  return <section className="mx-auto mt-10 w-full max-w-md border-l-2 border-stationery-gold pl-4 text-sm leading-6" role="note" aria-label="Seconde vérification désactivée dans les réglages">
+    <p className="font-medium">La seconde vérification est désactivée dans les réglages, mais la base de données la demande encore.</p>
+    <p className="mt-2 text-muted-foreground">Le réglage n’est suivi qu’après une mise à jour de la base, à faire une seule fois : dans Supabase → SQL Editor, exécutez le fichier <span className="font-medium text-foreground">lp27-supabase-4-seconde-verification.sql</span>. D’ici là, le code de votre application d’authentification reste demandé ci-dessous.</p>
+  </section>;
+}
+
 function AdminPortal() {
   const fetchIdentity = useServerFn(adminIdentity);
   const cache = useQueryClient();
@@ -35,7 +47,7 @@ function AdminPortal() {
   return <div className="admin-shell" data-plain>
     <AdminTop end={identity.data ? <button type="button" className="admin-account-button" onClick={signOut}><LogOut aria-hidden="true" />Déconnexion</button> : undefined} />
     <main className="admin-page">
-      {identity.isPending ? <p role="status" className="py-20 text-center text-muted-foreground">Vérification de votre accès…</p> : identity.error ? <section className="mx-auto max-w-md py-20"><h1 className="font-display text-3xl">Accès réservé</h1><p role="alert" className="mt-4 text-sm text-muted-foreground">Cet accès n’est pas administrateur.</p><Button className="mt-6" onClick={signOut}>Changer de compte</Button></section> : !identity.data ? <AdminAccess /> : <AdminSecondStep />}
+      {identity.isPending ? <p role="status" className="py-20 text-center text-muted-foreground">Vérification de votre accès…</p> : identity.error ? <section className="mx-auto max-w-md py-20"><h1 className="font-display text-3xl">Accès réservé</h1><p role="alert" className="mt-4 text-sm text-muted-foreground">Cet accès n’est pas administrateur.</p><Button className="mt-6" onClick={signOut}>Changer de compte</Button></section> : !identity.data ? <AdminAccess /> : <>{identity.data.stepSwitchedOff && <SecondStepNotice />}<AdminSecondStep /></>}
     </main>
   </div>;
 }

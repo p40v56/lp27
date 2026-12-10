@@ -24,6 +24,8 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: {} } }));
 vi.mock("@/lib/admin.functions", () => ({ saveAdminPhone: vi.fn() }));
 vi.mock("@/lib/spotify.functions", () => ({ spotifyTrackSearch: vi.fn(), checkSpotify: vi.fn() }));
 vi.mock("@/lib/wedding.functions", () => ({
+  saveSiteDescription: vi.fn(),
+  sendTestCode: vi.fn(),
   guestInvitation: vi.fn(),
   updateGuestDetails: calls.details,
   saveGuestContact: vi.fn(),

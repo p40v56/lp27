@@ -1,15 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import {
-  CircleCheck,
-  CircleDashed,
-  Mail,
-  MailCheck,
-  MessageCircle,
-  Save,
-  Timer,
-} from "lucide-react";
-import { Panel } from "./admin-panel";
+import { Mail, MailCheck, MessageCircle, Save, Timer } from "lucide-react";
+import { Panel, Proof } from "./admin-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -30,24 +22,6 @@ type Props = {
   busy: boolean;
   refresh: () => Promise<unknown>;
 };
-
-function Proof({ done, yes, no }: { done: boolean; yes: string; no: string }) {
-  return (
-    <p className="flex items-center gap-2 text-sm">
-      {done ? (
-        <>
-          <CircleCheck className="size-4 shrink-0 text-primary" />
-          {yes}
-        </>
-      ) : (
-        <>
-          <CircleDashed className="size-4 shrink-0 text-muted-foreground" />
-          {no}
-        </>
-      )}
-    </p>
-  );
-}
 
 /**
  * Everything that decides whether a message really leaves the site: for

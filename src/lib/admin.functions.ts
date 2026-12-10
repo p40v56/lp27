@@ -6,6 +6,22 @@ import { allRows, codeSession, deliverEmail, deliverWhatsApp, networkErrorCode, 
 import { adminForNumber, codeTooSoon, phoneCodeBlock, phoneNumber } from "@/lib/sign-in";
 import { readSettings, templateLanguageFor } from "@/lib/wedding-settings";
 
+/**
+ * True when the settings say that no second step is asked while the database still asks for
+ * one. The rule lives in the database (wedding_is_admin), which reads the setting only once
+ * its optional update was run: the site cannot open the door in its place, it can only say so.
+ * Asked for an account already known to be an administrator, and answers one yes or no.
+ */
+async function secondStepSwitchedOff() {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data } = await supabaseAdmin.from("wedding_settings").select("values").maybeSingle();
+    return !readSettings(data?.values).adminTwoStep;
+  } catch {
+    return false;
+  }
+}
+
 export const adminIdentity = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -14,7 +30,8 @@ export const adminIdentity = createServerFn({ method: "POST" })
     // The database decides whether this session may read private data: with the second step
     // required it says yes only after that step, with the second step switched off it says yes at once.
     const allowed = await context.supabase.rpc("wedding_is_admin");
-    return { slot: data.admin_slot, needsMfa: allowed.data !== true, email: typeof context.claims['email'] === "string" ? context.claims['email'] : "" };
+    const needsMfa = allowed.data !== true;
+    return { slot: data.admin_slot, needsMfa, stepSwitchedOff: needsMfa && (await secondStepSwitchedOff()), email: typeof context.claims['email'] === "string" ? context.claims['email'] : "" };
   });
 
 export const adminOverview = createServerFn({ method: "POST" })

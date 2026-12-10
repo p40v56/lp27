@@ -148,10 +148,21 @@ describe("When a code may leave by phone", () => {
     expect(off.codeTemplate).toBe("");
     expect(phoneCodeBlock(off, false)).toMatch(/pas connecté/);
     expect(phoneCodeBlock(off, true)).toMatch(/modèle/);
+    // A template that no test code proved yet sends nothing, even switched on.
     expect(phoneCodeBlock(readSettings({ whatsapp_code_template: "lp27_code" }), true)).toMatch(
-      /pas activé/,
+      /code de test/,
     );
-    const on = readSettings({ whatsapp_code_template: "lp27_code", phone_codes_enabled: true });
+    expect(
+      phoneCodeBlock(
+        readSettings({ whatsapp_code_template: "lp27_code", phone_codes_enabled: true }),
+        true,
+      ),
+    ).toMatch(/code de test/);
+    const proved = { whatsapp_code_template: "lp27_code", whatsapp_code_verified: true };
+    expect(phoneCodeBlock(readSettings(proved), true)).toMatch(/pas activé/);
+    const on = readSettings({ ...proved, phone_codes_enabled: true });
+    expect(on.codeVerified).toBe(true);
+    expect(readSettings({ whatsapp_code_verified: "oui" }).codeVerified).toBe(false);
     expect(phoneCodeBlock(on, true)).toBe("");
     // A name WhatsApp would refuse is no template at all.
     expect(readSettings({ whatsapp_code_template: "Mon Modèle" }).codeTemplate).toBe("");

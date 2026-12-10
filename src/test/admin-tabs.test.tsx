@@ -59,6 +59,8 @@ vi.mock("@/lib/admin.functions", () => ({
   saveAdminPhone: vi.fn(),
 }));
 vi.mock("@/lib/wedding.functions", () => ({
+  saveSiteDescription: vi.fn(),
+  sendTestCode: vi.fn(),
   weddingManagement: () => Promise.resolve(management),
   manageWedding: vi.fn(),
   prepareMessage: vi.fn(),

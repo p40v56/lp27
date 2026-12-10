@@ -21,11 +21,12 @@ const digits = (value: string | null | undefined) => (value ?? "").replace(/\D/g
 
 /** What stands between the settings and a code sent by phone; empty when everything is ready. */
 export function phoneCodeBlock(
-  settings: Pick<WeddingSettings, "phoneCodes" | "codeTemplate">,
+  settings: Pick<WeddingSettings, "phoneCodes" | "codeTemplate" | "codeVerified">,
   connected: boolean,
 ) {
   if (!connected) return "WhatsApp n’est pas connecté au projet.";
   if (!settings.codeTemplate) return "Indiquez le nom du modèle des codes de connexion.";
+  if (!settings.codeVerified) return "Envoyez d’abord un code de test réussi.";
   if (!settings.phoneCodes) return "Le code par téléphone n’est pas activé.";
   return "";
 }

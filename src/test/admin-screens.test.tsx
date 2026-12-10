@@ -12,6 +12,8 @@ vi.mock("@/lib/spotify.functions", () => ({ checkSpotify: calls.spotify }));
 vi.mock("@/lib/admin.functions", () => ({ saveAdminPhone: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: {} } }));
 vi.mock("@/lib/wedding.functions", () => ({
+  saveSiteDescription: vi.fn(),
+  sendTestCode: vi.fn(),
   prepareMessage: calls.prepare,
   startSend: vi.fn(),
   continueSend: vi.fn(),
@@ -48,10 +50,12 @@ describe("The settings page", () => {
     expect(
       [...container.querySelectorAll(".admin-panel-head h3")].map((h) => h.textContent),
     ).toEqual([
+      "État des lieux",
       "Le faire-part",
       "Plats proposés aux invités",
       "Spotify",
       "Visibilité du plan de table",
+      "Description du site",
       "Liens des messages",
       "Connexion : code par téléphone",
       "Connexion : mon accès",

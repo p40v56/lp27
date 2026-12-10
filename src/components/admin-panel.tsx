@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import { CircleCheck, CircleDashed, type LucideIcon } from "lucide-react";
 
 /**
  * The top of an administration page: its title, one line saying what the page
@@ -78,5 +78,33 @@ export function Badge({
     <span className="admin-badge" data-tone={tone}>
       {children}
     </span>
+  );
+}
+
+/** One thing that is in place or not, said in a line: what is done, or what is still to do. */
+export function Proof({ done, yes, no }: { done: boolean; yes: string; no: string }) {
+  return (
+    <p className="flex items-start gap-2 text-sm">
+      {done ? (
+        <>
+          <CircleCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+          <span>
+            <span className="sr-only">Fait : </span>
+            {yes}
+          </span>
+        </>
+      ) : (
+        <>
+          <CircleDashed
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <span>
+            <span className="sr-only">À faire : </span>
+            {no}
+          </span>
+        </>
+      )}
+    </p>
   );
 }

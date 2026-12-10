@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { GuestAccess } from "@/components/guest-access";
 import { SettingsManager } from "@/components/admin-settings";
@@ -16,6 +16,7 @@ vi.stubGlobal(
   },
 );
 const calls = vi.hoisted(() => ({
+  testCode: vi.fn(),
   request: vi.fn(),
   verify: vi.fn(),
   verifyPhone: vi.fn(),
@@ -33,6 +34,8 @@ vi.mock("@tanstack/react-router", () => ({ useNavigate: () => calls.navigate }))
 vi.mock("@/lib/wedding.functions", () => ({
   requestGuestCode: calls.request,
   verifyGuestPhoneCode: calls.verifyPhone,
+  sendTestCode: calls.testCode,
+  saveSiteDescription: vi.fn(),
 }));
 vi.mock("@/lib/admin.functions", () => ({
   saveAdminPhone: calls.savePhone,
@@ -367,7 +370,81 @@ describe("Sign-in in the settings", () => {
     ({ settings }) as unknown as ManagementData;
   const me = "11111111-1111-4111-8111-111111111111";
 
-  it("switches the phone code on only once its template is named", async () => {
+  it("proves the code template with a test code before the phone code can be switched on", async () => {
+    calls.getUser.mockResolvedValue({ data: { user: { id: me } } });
+    calls.testCode.mockResolvedValue({ to: "+33600000000" });
+    const wired = (settings: Record<string, unknown>) =>
+      ({
+        settings: { admin_phones: { [me]: "+33600000000" }, ...settings },
+        sendingStatus: { whatsapp: true },
+      }) as unknown as ManagementData;
+    const view = page(
+      <SettingsManager
+        data={wired({ whatsapp_code_template: "lp27_code" })}
+        act={vi.fn()}
+        busy={false}
+      />,
+    );
+    const box = () =>
+      screen.getByRole("checkbox", { name: /Envoyer les codes demandés par téléphone/ });
+    const state = () =>
+      within(screen.getByRole("list", { name: "Où en est le code par téléphone" }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent);
+    // Named, but not proved: the switch stays out of reach, and the list says where things stand.
+    expect(box()).toBeDisabled();
+    expect(state()).toEqual([
+      "Fait : Compte WhatsApp Business relié au projet",
+      "À faire : Le numéro du mariage n’a encore rien pu envoyer : faites d’abord passer le test de Messages → Réglages WhatsApp",
+      "Fait : Modèle des codes enregistré : lp27_code",
+      "À faire : Modèle des codes pas encore prouvé par un code de test",
+    ]);
+    // The test goes to the administrator's own number unless another is typed.
+    const number = screen.getByLabelText("Numéro WhatsApp qui reçoit le code de test");
+    await vi.waitFor(() => expect(number).toHaveValue("+33600000000"));
+    fireEvent.click(screen.getByRole("button", { name: "M’envoyer un code de test" }));
+    expect(
+      await screen.findByText(/Code de test accepté par WhatsApp pour le \+33600000000/),
+    ).toBeInTheDocument();
+    expect(calls.testCode).toHaveBeenCalledExactlyOnceWith({ data: { number: "+33600000000" } });
+    // What WhatsApp answers when it refuses is shown as it is.
+    calls.testCode.mockRejectedValue(new Error("Refusé par WhatsApp (code 132001) : introuvable"));
+    fireEvent.click(screen.getByRole("button", { name: "M’envoyer un code de test" }));
+    expect(
+      await screen.findByText("Refusé par WhatsApp (code 132001) : introuvable"),
+    ).toBeInTheDocument();
+    view.unmount();
+    // Proved: the switch can be used.
+    page(
+      <SettingsManager
+        data={wired({ whatsapp_code_template: "lp27_code", whatsapp_code_verified: true })}
+        act={vi.fn()}
+        busy={false}
+      />,
+    );
+    expect(box()).toBeEnabled();
+    expect(state()[3]).toBe("Fait : Modèle des codes prouvé par un code de test");
+  });
+
+  it("offers no test while WhatsApp is not connected or no template is saved", () => {
+    page(<SettingsManager data={management({})} act={vi.fn()} busy={false} />);
+    expect(screen.getByRole("button", { name: "M’envoyer un code de test" })).toBeDisabled();
+    cleanup();
+    page(
+      <SettingsManager
+        data={management({ whatsapp_code_template: "lp27_code" })}
+        act={vi.fn()}
+        busy={false}
+      />,
+    );
+    // A template, a number typed, but no connection.
+    fireEvent.change(screen.getByLabelText("Numéro WhatsApp qui reçoit le code de test"), {
+      target: { value: "+33612345678" },
+    });
+    expect(screen.getByRole("button", { name: "M’envoyer un code de test" })).toBeDisabled();
+  });
+
+  it("switches the phone code on only once its template is named and proved", async () => {
     const act = vi.fn().mockResolvedValue(true);
     const view = page(<SettingsManager data={management({})} act={act} busy={false} />);
     const box = () =>
@@ -388,7 +465,7 @@ describe("Sign-in in the settings", () => {
     act.mockClear();
     page(
       <SettingsManager
-        data={management({ whatsapp_code_template: "lp27_code" })}
+        data={management({ whatsapp_code_template: "lp27_code", whatsapp_code_verified: true })}
         act={act}
         busy={false}
       />,

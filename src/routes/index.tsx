@@ -1,18 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { PublicPostcard } from "@/components/public-postcard";
 import garden from "@/assets/public-garden.asset.json";
+import { siteHead } from "@/lib/site-description";
+import { siteInfoOnce } from "@/lib/site.functions";
 
 export const Route = createFileRoute("/")({
-  head: () => ({ meta: [
-    { title: "Invitation privée | Le jardin" },
-    { name: "description", content: "Un jardin à partager. Accès privé sur invitation." },
-    { property: "og:title", content: "Invitation privée | Le jardin" },
-    { property: "og:description", content: "Un jardin à partager. Accès privé sur invitation." },
-    { property: "og:type", content: "website" },
-    { property: "og:image", content: garden.url },
-    { name: "twitter:image", content: garden.url },
-    { name: "twitter:card", content: "summary_large_image" },
-    { name: "robots", content: "noindex, nofollow, noarchive" },
-  ] }),
+  // The title, the sentence and the thumbnail are the administrators' to choose; the garden
+  // stays the thumbnail of this page until they give the site one of its own.
+  head: async () => ({ meta: siteHead("home", await siteInfoOnce(), garden.url) }),
   component: PublicPostcard,
 });

@@ -17,6 +17,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, Choice } from "./wedding-fields";
 import { SpotifyCheck } from "./admin-spotify";
 import { SignInSettings } from "./admin-sign-in";
+import { ServiceStatus } from "./admin-status";
+import { SiteDescriptionSettings } from "./admin-site";
 import {
   instantToZonedTime,
   mealCountLimit,
@@ -99,7 +101,7 @@ export function SettingsManager({
     <section className="max-w-4xl">
       <PageHead
         title="Réglages du mariage"
-        note="Ces informations ne figurent ni sur la page publique ni dans le code : elles ne sont transmises qu’aux invités connectés."
+        note="Ces informations ne figurent ni sur la page publique ni dans le code : elles ne sont transmises qu’aux invités connectés. Seule la « Description du site », plus bas, est publique."
       />
       {!!missing.length && (
         <p role="alert" className="mb-6 border-l-2 border-destructive pl-4 text-sm">
@@ -107,6 +109,9 @@ export function SettingsManager({
           correspondante n’apparaît pas sur l’invitation.
         </p>
       )}
+      <div className="mb-6">
+        <ServiceStatus data={data} />
+      </div>
       <form onSubmit={submit} className="admin-panel-stack">
         <Panel title="Le faire-part" icon={MailOpen}>
           <div className="grid gap-5 sm:grid-cols-2">
@@ -236,6 +241,7 @@ export function SettingsManager({
         </Button>
       </form>
       <div className="admin-panel-stack mt-10">
+        <SiteDescriptionSettings data={data} />
         <MessageLinks data={data} act={act} busy={busy} />
         <SignInSettings data={data} act={act} busy={busy} />
       </div>

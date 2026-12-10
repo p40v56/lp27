@@ -58,7 +58,7 @@ function invitation(
     first_name: name.split(" ")[0],
     last_name: "Exemple",
     email: `${name.split(" ")[0]?.toLowerCase()}@example.com`,
-    whatsapp: "",
+    whatsapp: "+33612345678",
   });
   return {
     viewerId: "viewer",
@@ -324,6 +324,103 @@ describe("Reply with the song promise", () => {
     });
   });
 
+  it("asks a guest for an address and a number for each person, and marks in red what is missing until it is given", async () => {
+    calls.contact.mockResolvedValue(true);
+    calls.response.mockResolvedValue({ conflict: false, current: { version: 1 } });
+    const person = (id: string, name: string, email: string, whatsapp: string) => ({
+      id,
+      group_id: group,
+      name,
+      is_plus_one: false,
+      first_name: name.split(" ")[0],
+      last_name: "Exemple",
+      email,
+      whatsapp,
+    });
+    page(
+      <GroupRsvp
+        data={invitation({
+          guests: [
+            person(camille, "Camille Exemple", "camille@example.com", ""),
+            person(alex, "Alex Exemple", "", ""),
+          ],
+        })}
+        locale="en"
+      />,
+    );
+    const mail = (name: string) => screen.getByRole("textbox", { name: `Email address — ${name}` });
+    const phone = (name: string) => screen.getByRole("textbox", { name: `WhatsApp — ${name}` });
+    // Something is still to give: the details are open from the start, and said to be required.
+    const fold = screen.getByRole("button", { name: "Contact details — Camille Exemple" });
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(fold).toHaveTextContent("Contact details · required");
+    // Nothing is red before saving is tried.
+    expect(screen.queryByText("Missing phone number")).toBeNull();
+    expect(phone("Camille Exemple")).not.toHaveAttribute("aria-invalid", "true");
+    fireEvent.click(fold);
+    fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reply — Alex Exemple" }));
+    fireEvent.click(screen.getByRole("button", { name: "I will attend — Alex Exemple" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save our replies" }));
+    // Nothing is saved for either; each card opens on what it lacks.
+    await waitFor(() =>
+      expect(
+        screen.getAllByText("An email address and a phone number are required for each person."),
+      ).toHaveLength(2),
+    );
+    expect(calls.contact).not.toHaveBeenCalled();
+    expect(calls.response).not.toHaveBeenCalled();
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getAllByText("Missing phone number")).toHaveLength(2);
+    expect(screen.getAllByText("Missing email")).toHaveLength(1);
+    expect(mail("Camille Exemple")).not.toHaveAttribute("aria-invalid", "true");
+    expect(phone("Camille Exemple")).toHaveAttribute("aria-invalid", "true");
+    expect(phone("Camille Exemple")).toHaveAccessibleDescription("Missing phone number");
+    expect(mail("Alex Exemple")).toHaveAttribute("aria-invalid", "true");
+    // The first field to fill takes the focus.
+    await waitFor(() => expect(phone("Camille Exemple")).toHaveFocus());
+
+    // Filled, a field is no longer red; a number that is not one is said to be invalid.
+    fireEvent.change(phone("Camille Exemple"), { target: { value: "12" } });
+    expect(screen.getByText("Invalid phone number")).toBeInTheDocument();
+    fireEvent.change(phone("Camille Exemple"), { target: { value: "07400 123456" } });
+    expect(screen.getAllByText("Missing phone number")).toHaveLength(1);
+    expect(screen.queryByText("Invalid phone number")).toBeNull();
+    expect(phone("Camille Exemple")).not.toHaveAttribute("aria-invalid", "true");
+    // The number's owner must agree: red until ticked, then the complaint goes away.
+    expect(screen.getByText("Please confirm the number owner’s consent.")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("checkbox", { name: /I confirm that the owner/ })[0]!);
+    expect(screen.queryByText("Please confirm the number owner’s consent.")).toBeNull();
+    expect(
+      screen.getAllByText("An email address and a phone number are required for each person."),
+    ).toHaveLength(1);
+
+    fireEvent.change(mail("Alex Exemple"), { target: { value: "alex(at)example" } });
+    expect(screen.getByText("Invalid email address")).toBeInTheDocument();
+    fireEvent.change(mail("Alex Exemple"), { target: { value: "alex@example.com" } });
+    fireEvent.change(phone("Alex Exemple"), { target: { value: "+33 6 98 76 54 32" } });
+    fireEvent.click(screen.getAllByRole("checkbox", { name: /I confirm that the owner/ })[1]!);
+    expect(screen.queryByText(/Missing|Invalid/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save our replies" }));
+    expect(await screen.findByText("Your reply has been saved.")).toBeInTheDocument();
+    expect(calls.contact.mock.calls.map((call) => call[0].data)).toEqual([
+      expect.objectContaining({
+        guestId: camille,
+        email: "camille@example.com",
+        // Typed without its country code: it takes the calling code shown beside it.
+        whatsapp: "+447400 123456",
+        consent: true,
+      }),
+      expect.objectContaining({
+        guestId: alex,
+        email: "alex@example.com",
+        whatsapp: "+33 6 98 76 54 32",
+        consent: true,
+      }),
+    ]);
+    expect(calls.response).toHaveBeenCalledTimes(2);
+  });
+
   it("says replies open soon when no event is published for the group", () => {
     page(<GroupRsvp data={invitation({ events: [], eligibility: [] })} locale="en" />);
     expect(screen.getAllByText("Replies will open soon.")).toHaveLength(2);
@@ -461,7 +558,7 @@ describe("Coming or not, then the whole programme or a part", () => {
         first_name: "Camille",
         last_name: "Exemple",
         email: "camille@example.com",
-        whatsapp: "",
+        whatsapp: "+33612345678",
       },
     ],
   };

@@ -1,3 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { siteHead } from '@/lib/site-description';
+import { siteInfoOnce } from '@/lib/site.functions';
 import { InvitationPage } from '@/components/guest-invitation';
-export const Route=createFileRoute('/confidentialite')({ssr:false,head:()=>({meta:[{title:'Confidentialité | Invitation privée'},{name:'description',content:'Notice privée à destination des personnes invitées.'},{property:'og:title',content:'Confidentialité | Invitation privée'},{property:'og:description',content:'Notice privée à destination des personnes invitées.'},{property:'og:type',content:'website'},{name:'twitter:card',content:'summary'},{name:'robots',content:'noindex, nofollow, noarchive'}]}),component:()=> <InvitationPage section="privacy"/>});
+export const Route=createFileRoute('/confidentialite')({ssr:false,head:async()=>({meta:siteHead('privacy',await siteInfoOnce())}),component:()=> <InvitationPage section="privacy"/>});

@@ -375,6 +375,8 @@ export function whatsappBlock(values: unknown) {
 export function sendingStatus() {
   const has = (name: string) => !!process.env[name];
   return {
+    mail: has("RESEND_API_KEY") && has("LOVABLE_API_KEY"),
+    spotify: has("SPOTIFY_CLIENT_ID") && has("SPOTIFY_CLIENT_SECRET"),
     mailTracking: has("RESEND_WEBHOOK_SECRET"),
     whatsapp: whatsappConnected(),
     // Lovable signs what it passes on with the connection's key: with it, every notification is checked.
@@ -499,6 +501,38 @@ export function whatsappComponents(content: { text: string; link: string } | { c
   ];
 }
 
+/**
+ * What to do about a refusal, for the codes met when setting WhatsApp up. Meta's own
+ * list: https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes
+ */
+const whatsappAdvice: Record<number, string> = {
+  131037:
+    "le nom d’affichage du numéro n’est pas encore approuvé par Meta. À faire dans le gestionnaire WhatsApp → Numéros de téléphone : soumettre ou corriger le nom, puis attendre sa validation.",
+  132001:
+    "ce modèle n’existe pas dans cette langue, ou n’est pas encore approuvé. Vérifiez dans le gestionnaire WhatsApp son nom exact, son statut et son code de langue.",
+  132000:
+    "le modèle n’attend pas le même nombre de variables. Un modèle de message attend {{1}} (le texte) et {{2}} (le lien) ; un modèle de code attend le code et le bouton « Copier le code ».",
+  132012:
+    "une variable du modèle n’a pas la forme attendue. Vérifiez que le modèle est du bon type.",
+  132015:
+    "le modèle est suspendu par Meta pour sa qualité : modifiez-le et attendez son approbation.",
+  132016: "le modèle est désactivé définitivement par Meta : créez-en un nouveau.",
+  131042:
+    "le moyen de paiement du compte WhatsApp Business pose problème : vérifiez la facturation chez Meta.",
+  131031: "le compte WhatsApp Business est restreint ou désactivé par Meta.",
+  131048: "le numéro a atteint sa limite d’envoi : voyez son état dans le gestionnaire WhatsApp.",
+  131049:
+    "Meta n’a pas remis ce message pour limiter les sollicitations : attendez au moins 24 heures avant de le renvoyer.",
+  131056: "trop de messages vers ce même numéro en peu de temps : réessayez plus tard.",
+  131026:
+    "le message n’a pas pu être remis à ce numéro (pas de compte WhatsApp, version trop ancienne ou conditions non acceptées).",
+  133010: "le numéro d’envoi n’est pas enregistré sur la plateforme WhatsApp Business.",
+  190: "la connexion à WhatsApp a expiré : reliez à nouveau le compte dans le connecteur.",
+};
+/** The sentence added to a refusal the site knows what to say about; empty otherwise. */
+export const whatsappHint = (code: unknown) =>
+  typeof code === "number" && whatsappAdvice[code] ? ` — À savoir : ${whatsappAdvice[code]}` : "";
+
 /** One WhatsApp message through the connected WhatsApp Business account, written with an approved template. */
 export async function deliverWhatsApp(
   message: { to: string; template: string; language: string } & (
@@ -557,7 +591,7 @@ export async function deliverWhatsApp(
         ]
           .filter((part) => typeof part === "string")
           .join(" · ")
-          .slice(0, 300)}`,
+          .slice(0, 300)}${whatsappHint(code)}`,
       };
     }
     const first = read(parsed, "messages");

@@ -727,6 +727,11 @@
 .reply-contact .reply-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
 .reply-contact-body { display: grid; gap: 12px; padding: 4px 6px 16px 40px; padding-inline: 40px 6px; }
 .reply-contact-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.reply-field { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.reply-field[data-fault="true"] input[aria-invalid="true"] { border-color: var(--destructive); box-shadow: 0 0 0 1px var(--destructive); }
+.reply-fault { margin: 0; font-size: 13px; line-height: 1.4; font-weight: 600; color: var(--destructive); }
+.reply-consent[data-fault="true"] { color: var(--destructive); }
+.reply-consent[data-fault="true"] button { border-color: var(--destructive); }
 .reply-note { margin-top: 18px; border-bottom: 1px solid var(--border); }
 .reply-note .reply-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
 [dir="rtl"] .reply-note .reply-fold svg { transform: scaleX(-1); }
@@ -845,3 +850,7 @@
 .dress-art { display: block; width: 100%; height: auto; }
 .dress-layout[data-art="true"]:not(:has(.dress-cards)) .dress-art, .dress-layout:not([data-art="true"]) { max-width: 900px; margin-inline: auto; }
 @media (max-width: 640px) { .dress-card { padding: 14px 18px 16px; } .dress-card-title { font-size: 29px; gap: 12px; } .dress-card-text { font-size: 19px; } }
+/* The state of every outside service, group by group. */
+.status-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 22px 32px; }
+.status-groups h4 { margin: 0 0 10px; font-size: 13px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted-foreground); }
+.status-groups ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }

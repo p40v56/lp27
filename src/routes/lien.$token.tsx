@@ -1,4 +1,6 @@
 import { createFileRoute,useNavigate } from '@tanstack/react-router';
+import { siteHead } from '@/lib/site-description';
+import { siteInfoOnce } from '@/lib/site.functions';
 import { useState,useEffect,useRef } from 'react';
 import { useServerFn } from '@tanstack/react-start';
 import { useQueryClient } from '@tanstack/react-query';
@@ -7,7 +9,7 @@ import { linkTarget } from '@/lib/mail';
 import { supabase } from '@/integrations/supabase/client';
 import { PublicPostcard } from '@/components/public-postcard';
 import { Button } from '@/components/ui/button';
-export const Route=createFileRoute('/lien/$token')({ssr:false,head:()=>({meta:[{title:'Une invitation pour vous | Invitation privée'},{name:'description',content:'Un jardin à partager. Accès privé sur invitation.'},{property:'og:title',content:'Une invitation pour vous | Invitation privée'},{property:'og:description',content:'Un jardin à partager. Accès privé sur invitation.'},{property:'og:type',content:'website'},{name:'twitter:card',content:'summary'},{name:'robots',content:'noindex, nofollow, noarchive'}]}),component:PersonalLink});
+export const Route=createFileRoute('/lien/$token')({ssr:false,head:async()=>({meta:siteHead('link',await siteInfoOnce())}),component:PersonalLink});
 function PersonalLink(){
  const {token}=Route.useParams(),claim=useServerFn(claimInvitation),navigate=useNavigate(),cache=useQueryClient();
  const [error,setError]=useState(false);

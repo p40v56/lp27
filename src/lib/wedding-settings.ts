@@ -47,6 +47,8 @@ export type WeddingSettings = {
   codeTemplate: string;
   /** Guests and administrators may ask for their sign-in code on WhatsApp. */
   phoneCodes: boolean;
+  /** A test code went out with the code template: until then, no code is sent by phone. */
+  codeVerified: boolean;
   /** For each administrator's account, the number their sign-in code may be sent to. */
   adminPhones: Record<string, string>;
   /**
@@ -189,6 +191,7 @@ export function readSettings(values: unknown): WeddingSettings {
     whatsappEnabled: source["whatsapp_enabled"] === true,
     codeTemplate: validTemplateName(source["whatsapp_code_template"]),
     phoneCodes: source["phone_codes_enabled"] === true,
+    codeVerified: source["whatsapp_code_verified"] === true,
     adminPhones: phoneBook(source["admin_phones"]),
     adminTwoStep: source["admin_two_step"] !== false,
     contactLinks: source["contact_links"] !== false,
