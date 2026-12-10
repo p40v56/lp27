@@ -32,6 +32,7 @@ const calls = vi.hoisted(() => ({
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => calls.navigate }));
 vi.mock("@/lib/wedding.functions", () => ({
+  schedulerStatus: async () => ({ key: false, seenAt: null }),
   requestGuestCode: calls.request,
   verifyGuestPhoneCode: calls.verifyPhone,
   sendTestCode: calls.testCode,

@@ -1579,4 +1579,21 @@ describe("The addresses the services call", () => {
     expect(accepted.status).toBe(200);
     expect(await accepted.json()).toEqual({ planned: 0, sent: 0, failed: 0, remaining: 0 });
   });
+
+  it("notes the scheduler's visit once the job has run, and never for a caller turned away", async () => {
+    const upload = vi.fn().mockResolvedValue({ data: {}, error: null });
+    const visited = async () =>
+      Object.assign(fakeDb(world()), {
+        storage: { from: () => ({ upload }) },
+      }) as never;
+    const request = new Request("https://site.example/api/public/jobs/sends", { method: "POST" });
+    await handleSendsJob(request, visited, async () => new Response("no", { status: 401 }));
+    expect(upload).not.toHaveBeenCalled();
+    const accepted = await handleSendsJob(request, visited, async () => null);
+    expect(accepted.status).toBe(200);
+    expect(upload).toHaveBeenCalledExactlyOnceWith("system/sends-job", expect.any(Blob), {
+      upsert: true,
+      contentType: "text/plain",
+    });
+  });
 });

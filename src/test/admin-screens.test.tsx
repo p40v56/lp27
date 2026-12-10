@@ -12,6 +12,7 @@ vi.mock("@/lib/spotify.functions", () => ({ checkSpotify: calls.spotify }));
 vi.mock("@/lib/admin.functions", () => ({ saveAdminPhone: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: {} } }));
 vi.mock("@/lib/wedding.functions", () => ({
+  schedulerStatus: async () => ({ key: false, seenAt: null }),
   saveSiteDescription: vi.fn(),
   sendTestCode: vi.fn(),
   prepareMessage: calls.prepare,

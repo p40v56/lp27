@@ -300,14 +300,17 @@ describe("Reply with the song promise", () => {
     expect(first()).toHaveValue("Camille");
     fireEvent.click(rename);
     expect(first()).toBeNull();
-    // No address and no number yet, which a reply needs: the contact details are open from the start.
+    // Nothing is owed before an answer: the contact details wait behind their line.
     const fold = screen.getByRole("button", { name: "Contact details — Camille Exemple" });
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(mail()).toBeNull();
+    // Saying yes, with no address and no number yet, opens them.
+    fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
     expect(fold).toHaveAttribute("aria-expanded", "true");
     expect(mail()).toBeInTheDocument();
     fireEvent.click(fold);
     expect(mail()).toBeNull();
     // Saving without them says so and opens the fold again, instead of leaving the reason hidden.
-    fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
     fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
     expect(
       await screen.findByText("An email or WhatsApp number is required for each person."),
@@ -350,15 +353,18 @@ describe("Reply with the song promise", () => {
     );
     const mail = (name: string) => screen.getByRole("textbox", { name: `Email address — ${name}` });
     const phone = (name: string) => screen.getByRole("textbox", { name: `WhatsApp — ${name}` });
-    // Something is still to give: the details are open from the start, and said to be required.
+    // Before an answer nothing is owed: the details are folded, and not said to be required.
     const fold = screen.getByRole("button", { name: "Contact details — Camille Exemple" });
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(fold).toHaveTextContent(/^Contact details$/);
+    // Who comes is shown what is still to give, and that it is required.
+    fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
     expect(fold).toHaveAttribute("aria-expanded", "true");
     expect(fold).toHaveTextContent("Contact details · required");
     // Nothing is red before saving is tried.
     expect(screen.queryByText("Missing phone number")).toBeNull();
     expect(phone("Camille Exemple")).not.toHaveAttribute("aria-invalid", "true");
     fireEvent.click(fold);
-    fireEvent.click(screen.getByRole("button", { name: "I will attend — Camille Exemple" }));
     fireEvent.click(screen.getByRole("button", { name: "Reply — Alex Exemple" }));
     fireEvent.click(screen.getByRole("button", { name: "I will attend — Alex Exemple" }));
     fireEvent.click(screen.getByRole("button", { name: "Save our replies" }));
@@ -419,6 +425,132 @@ describe("Reply with the song promise", () => {
       }),
     ]);
     expect(calls.response).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks nothing of a guest who is not coming, and only checks what they choose to give", async () => {
+    calls.contact.mockResolvedValue(true);
+    calls.response.mockResolvedValue({ conflict: false, current: { version: 1 } });
+    // Someone the reader is not: nothing fills their address in.
+    const lone = {
+      id: alex,
+      group_id: group,
+      name: "Alex Exemple",
+      is_plus_one: false,
+      first_name: "Alex",
+      last_name: "Exemple",
+      email: "",
+      whatsapp: "",
+    };
+    const view = page(<GroupRsvp data={invitation({ guests: [lone] })} locale="en" />);
+    const fold = () => screen.getByRole("button", { name: "Contact details — Alex Exemple" });
+    fireEvent.click(screen.getByRole("button", { name: "I won't attend — Alex Exemple" }));
+    // Declining opens nothing and requires nothing.
+    expect(fold()).toHaveAttribute("aria-expanded", "false");
+    expect(fold()).toHaveTextContent(/^Contact details$/);
+    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    expect(await screen.findByText("Your reply has been saved.")).toBeInTheDocument();
+    // Nothing was given: no contact details are saved, only the answer.
+    expect(calls.contact).not.toHaveBeenCalled();
+    expect(calls.response).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({ guestId: alex, attending: false }),
+    });
+    expect(screen.queryByText(/Missing|Invalid|required/)).toBeNull();
+    view.unmount();
+
+    // Changing their mind to "yes" asks for both, as for anyone who comes.
+    calls.response.mockClear();
+    page(<GroupRsvp data={invitation({ guests: [lone] })} locale="en" />);
+    fireEvent.click(screen.getByRole("button", { name: "I won't attend — Alex Exemple" }));
+    // An address given all the same is checked, and saved when it is right.
+    fireEvent.click(fold());
+    const mail = screen.getByRole("textbox", { name: "Email address — Alex Exemple" });
+    fireEvent.change(mail, { target: { value: "alex(at)example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    expect(await screen.findByText("Invalid email address")).toBeInTheDocument();
+    expect(screen.queryByText("Missing phone number")).toBeNull();
+    expect(calls.response).not.toHaveBeenCalled();
+    fireEvent.change(mail, { target: { value: "alex@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    expect(await screen.findByText("Your reply has been saved.")).toBeInTheDocument();
+    expect(calls.contact.mock.calls[0]?.[0].data).toMatchObject({
+      email: "alex@example.com",
+      whatsapp: "",
+    });
+    // Saying yes after all: the number becomes required.
+    fireEvent.click(screen.getByRole("button", { name: "I will attend — Alex Exemple" }));
+    expect(fold()).toHaveTextContent("Contact details · required");
+    calls.response.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    expect(await screen.findByText("Missing phone number")).toBeInTheDocument();
+    expect(calls.response).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing while a number given by someone who declines lacks its owner's agreement", async () => {
+    calls.contact.mockResolvedValue(true);
+    calls.response.mockResolvedValue({ conflict: false, current: { version: 1 } });
+    const lone = {
+      id: alex,
+      group_id: group,
+      name: "Alex Exemple",
+      is_plus_one: false,
+      first_name: "Alex",
+      last_name: "Exemple",
+      email: "",
+      whatsapp: "",
+    };
+    page(<GroupRsvp data={invitation({ guests: [lone] })} locale="en" />);
+    fireEvent.click(screen.getByRole("button", { name: "I won't attend — Alex Exemple" }));
+    fireEvent.click(screen.getByRole("button", { name: "Contact details — Alex Exemple" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "WhatsApp — Alex Exemple" }), {
+      target: { value: "+33 6 98 76 54 32" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    expect(
+      (await screen.findAllByText("Please confirm the number owner’s consent.")).length,
+    ).toBeGreaterThan(0);
+    expect(calls.contact).not.toHaveBeenCalled();
+    expect(calls.response).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /I confirm that the owner/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    expect(await screen.findByText("Your reply has been saved.")).toBeInTheDocument();
+    expect(calls.contact.mock.calls[0]?.[0].data).toMatchObject({
+      email: "",
+      whatsapp: "+33 6 98 76 54 32",
+      consent: true,
+    });
+  });
+
+  it("asks a guest who declines for one way to write to them when the database still requires it", async () => {
+    calls.contact.mockResolvedValue(true);
+    calls.response.mockRejectedValueOnce(new Error("E-mail ou WhatsApp requis."));
+    calls.response.mockResolvedValue({ conflict: false, current: { version: 1 } });
+    const lone = {
+      id: alex,
+      group_id: group,
+      name: "Alex Exemple",
+      is_plus_one: false,
+      first_name: "Alex",
+      last_name: "Exemple",
+      email: "",
+      whatsapp: "",
+    };
+    page(<GroupRsvp data={invitation({ guests: [lone] })} locale="en" />);
+    fireEvent.click(screen.getByRole("button", { name: "I won't attend — Alex Exemple" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    // The refusal is said on the fields, in the reader's language: one of the two is enough.
+    expect(
+      await screen.findByText("An email or WhatsApp number is required for each person."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("E-mail ou WhatsApp requis.")).toBeNull();
+    expect(screen.getByText("Missing email")).toBeInTheDocument();
+    expect(screen.getByText("Missing phone number")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Email address — Alex Exemple" }), {
+      target: { value: "alex@example.com" },
+    });
+    expect(screen.queryByText(/Missing/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save my reply" }));
+    expect(await screen.findByText("Your reply has been saved.")).toBeInTheDocument();
+    expect(calls.contact).toHaveBeenCalledOnce();
   });
 
   it("says replies open soon when no event is published for the group", () => {

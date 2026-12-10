@@ -8,7 +8,7 @@ import { isProgrammeFile, momentAddressLimit, momentBodyLimit, momentTitleLimit,
 import { plainText } from './rich-text';
 import { composeMail, linkPages, mailLink, siteOrigin } from './mail';
 import { cardColors, cardFonts, cardLimits, readInvitationDesign, savedInvitationDesign } from './invitation-design';
-import { allRows, audiencePlan, checked, codeSession, deliverEmail, deliveryNote, networkErrorCode, deliverWhatsApp, emailBlock, issuePersonalToken, processSend, recipientAccount, required, senderLine, sendingStatus, whatsappBlock, whatsappConnected, type Client } from './sending';
+import { allRows, audiencePlan, readJobRun, checked, codeSession, deliverEmail, deliveryNote, networkErrorCode, deliverWhatsApp, emailBlock, issuePersonalToken, processSend, recipientAccount, required, senderLine, sendingStatus, whatsappBlock, whatsappConnected, type Client } from './sending';
 import { codeTooSoon, phoneCodeBlock, phoneNumber, recipientForNumber } from './sign-in';
 import { dressImageLimit, driveDestination, driveMinutesLimit, drivesCredited, isSiteFile, pageTextLimit, placeLimit, readDressCode, readDrives, readTravel, shortTextLimit, stayDrive, stayLimit, validDressImage, validPageId, validStanding, validTravelImage, validWebsite } from './site-pages';
 import { fillDrives } from './travel-drives';
@@ -152,11 +152,17 @@ export type InvitationData = Awaited<ReturnType<typeof guestInvitation>>;
 
 export const saveGuestResponse = createServerFn({method:'POST'}).middleware([requireSupabaseAuth])
   .inputValidator((input:unknown)=>z.object({guestId:uuid,eventId:uuid,attending:z.boolean(),meal:z.string().max(200),dietary:z.string().max(1000),name:z.string().max(200),version:z.number().int().min(0)}).parse(input))
-  .handler(async({data,context})=>{const guest=required(checked(await context.supabase.from('wedding_guests').select('email,whatsapp').eq('id',data.guestId).single()));if(!guest.email&&!guest.whatsapp)throw new Error('E-mail ou WhatsApp requis.');return checked(await context.supabase.rpc('wedding_save_response',{p_guest:data.guestId,p_event:data.eventId,p_attending:data.attending,p_meal:data.meal,p_dietary:data.dietary,p_name:data.name,p_version:data.version}));});
+  .handler(async({data,context})=>{
+    // Who comes gives an address and a number (one of the two when an administrator answers for them); who declines owes nothing.
+    if(data.attending) {
+      const guest=required(checked(await context.supabase.from('wedding_guests').select('email,whatsapp').eq('id',data.guestId).single()));
+      if(!guest.email&&!guest.whatsapp)throw new Error('E-mail ou WhatsApp requis.');
+      if(!bothContacts(guest)&&(await context.supabase.rpc('wedding_is_admin')).data!==true)throw new Error('E-mail et numéro de téléphone requis pour chaque personne présente.');
+    }
+    return checked(await context.supabase.rpc('wedding_save_response',{p_guest:data.guestId,p_event:data.eventId,p_attending:data.attending,p_meal:data.meal,p_dietary:data.dietary,p_name:data.name,p_version:data.version}));});
 
-// A guest gives an address and a number for each person; an administrator answering for someone may know only one.
+// What a person gives to be written to. Whether both are owed depends on the reply, and is checked when the reply is saved.
 export const saveGuestContact=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator((input:unknown)=>guestContactInput.parse(input)).handler(async({data,context})=>{
-  if(!bothContacts(data)&&(await context.supabase.rpc('wedding_is_admin')).data!==true) throw new Error('E-mail et numéro de téléphone requis pour chaque personne.');
   return checked(await context.supabase.rpc('wedding_save_guest_contact',{p_guest:data.guestId,p_first:data.firstName,p_last:data.lastName,p_email:data.email?normalizeContact('email',data.email):'',p_whatsapp:data.whatsapp?normalizeContact('whatsapp',data.whatsapp):'',p_consent:data.consent}));
 });
 
@@ -541,6 +547,15 @@ export const retrySend = createServerFn({method:'POST'}).middleware([requireSupa
    const failed=checked(await c.from('wedding_deliveries').select('id,reason').eq('send_id',data.sendId).eq('status','failed'))??[];
    for(const delivery of failed) checked(await c.from('wedding_deliveries').update({status:'queued',reason:deliveryNote(delivery.reason)||null}).eq('id',delivery.id).eq('status','failed'));
    return {queued:true};
+ });
+
+// Whether the scheduler really calls the site: its key is there, and when it last came. The key
+// alone proves nothing; only a visit does.
+export const schedulerStatus = createServerFn({method:'GET'}).middleware([requireSupabaseAuth])
+ .handler(async({context})=>{
+   await assertAdmin(context.supabase);
+   const {supabaseAdmin}=await import('@/integrations/supabase/client.server');
+   return {key:sendingStatus().job,seenAt:await readJobRun(supabaseAdmin)};
  });
 
 // What the site says of itself to anyone: a title for each page, one sentence, a thumbnail. Public by

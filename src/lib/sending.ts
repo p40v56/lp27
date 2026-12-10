@@ -372,6 +372,39 @@ export function whatsappBlock(values: unknown) {
 }
 
 /** Which outside services the project is wired to, as yes or no: never the secrets themselves. */
+/** Where the scheduler leaves the time of its last visit: one small file in the private storage. */
+export const jobMarkPath = "system/sends-job";
+
+/**
+ * Notes that the scheduler has just called the site. Kept in a file of its own
+ * rather than in the settings, so that a visit every few minutes can never
+ * overwrite a setting being saved at the same moment. Never fails the job.
+ */
+export async function markJobRun(c: Client, now = new Date()) {
+  try {
+    await c.storage
+      .from("wedding-private")
+      .upload(jobMarkPath, new Blob([now.toISOString()], { type: "text/plain" }), {
+        upsert: true,
+        contentType: "text/plain",
+      });
+  } catch {
+    // The messages matter; the note does not.
+  }
+}
+
+/** When the scheduler last called the site, or null when it never did (or the note cannot be read). */
+export async function readJobRun(c: Client) {
+  try {
+    const file = await c.storage.from("wedding-private").download(jobMarkPath);
+    if (file.error || !file.data) return null;
+    const at = (await file.data.text()).trim();
+    return Number.isNaN(Date.parse(at)) ? null : at;
+  } catch {
+    return null;
+  }
+}
+
 export function sendingStatus() {
   const has = (name: string) => !!process.env[name];
   return {

@@ -4,7 +4,13 @@
 // anything is read or written; the caller hands in the server's database access.
 import { readMailEvent, readWhatsAppEvents, verifyMailSignature } from "./delivery-events";
 import { verifyWebhookRequest } from "@lovable.dev/webhooks-js";
-import { recordDeliveryChange, recordWhatsAppStops, runDueSends, type Client } from "./sending";
+import {
+  markJobRun,
+  recordDeliveryChange,
+  recordWhatsAppStops,
+  runDueSends,
+  type Client,
+} from "./sending";
 
 type Access = () => Promise<Client>;
 
@@ -105,7 +111,10 @@ export async function handleSendsJob(
   const refused = await authenticate(request);
   if (refused) return refused;
   try {
-    const result = await runDueSends(await access(), new URL(request.url).origin);
+    const client = await access();
+    const result = await runDueSends(client, new URL(request.url).origin);
+    // Seen from the settings: the scheduler really calls, and when it last did.
+    await markJobRun(client);
     return Response.json(result);
   } catch (error) {
     console.error(error);

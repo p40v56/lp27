@@ -13,14 +13,17 @@ import {
   spaceTitle,
 } from "@/lib/site-description";
 import { handleSiteImage } from "@/lib/site-image";
-import { whatsappHint } from "@/lib/sending";
+import { markJobRun, readJobRun, whatsappHint } from "@/lib/sending";
 import { SiteDescriptionSettings } from "@/components/admin-site";
 import { ServiceStatus } from "@/components/admin-status";
 import type { ManagementData } from "@/lib/wedding.functions";
 
-const calls = vi.hoisted(() => ({ save: vi.fn() }));
+const calls = vi.hoisted(() => ({ save: vi.fn(), scheduler: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
-vi.mock("@/lib/wedding.functions", () => ({ saveSiteDescription: calls.save }));
+vi.mock("@/lib/wedding.functions", () => ({
+  saveSiteDescription: calls.save,
+  schedulerStatus: calls.scheduler,
+}));
 
 const picture = "site/12345678-aaaa-4bbb-8ccc-1234567890ab";
 function page(ui: ReactNode) {
@@ -28,6 +31,8 @@ function page(ui: ReactNode) {
 }
 beforeEach(() => {
   calls.save.mockReset();
+  calls.scheduler.mockReset();
+  calls.scheduler.mockResolvedValue({ key: false, seenAt: null });
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:chosen" }));
 });
 afterEach(cleanup);
@@ -356,7 +361,90 @@ describe("Where every outside service stands", () => {
     expect(lines("Autres branchements")[2]).toBe(
       "À faire : Seconde vérification désactivée : le code ou le mot de passe suffit aux administrateurs",
     );
-    expect(screen.getByText("6 point(s) à voir")).toBeInTheDocument();
+    // The scheduler's key is there, but it never came: one more point to see.
+    expect(screen.getByText("7 point(s) à voir")).toBeInTheDocument();
+  });
+
+  it("believes the scheduler only once it has really called, and says when it stopped", async () => {
+    const scheduler = () => lines("Autres branchements")[0];
+    const wired = { job: true };
+    // No key at all.
+    const first = page(<ServiceStatus data={status({})} />);
+    expect(scheduler()).toMatch(/^À faire : Envois programmés : clé du planificateur absente/);
+    first.unmount();
+    // The key is there and nothing ever called.
+    calls.scheduler.mockResolvedValue({ key: true, seenAt: null });
+    const second = page(<ServiceStatus data={status({}, wired)} />);
+    await waitFor(() =>
+      expect(scheduler()).toBe(
+        "À faire : Envois programmés : la clé est présente mais le planificateur n’a jamais appelé le site ; le déclencheur est une tâche à créer dans Supabase (fichier lp27-supabase-3-envois-programmes.sql)",
+      ),
+    );
+    second.unmount();
+    // It called three minutes ago: done.
+    calls.scheduler.mockResolvedValue({
+      key: true,
+      seenAt: new Date(Date.now() - 3 * 60_000).toISOString(),
+    });
+    const third = page(<ServiceStatus data={status({}, wired)} />);
+    await waitFor(() =>
+      expect(scheduler()).toMatch(
+        /^Fait : Envois programmés : le planificateur appelle le site \(dernier passage le /,
+      ),
+    );
+    third.unmount();
+    // Its last call is two hours old: it stopped.
+    calls.scheduler.mockResolvedValue({
+      key: true,
+      seenAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+    });
+    page(<ServiceStatus data={status({}, wired)} />);
+    await waitFor(() =>
+      expect(scheduler()).toMatch(
+        /^À faire : Envois programmés : le planificateur ne passe plus \(dernier passage le .*un message programmé ne partirait pas$/,
+      ),
+    );
+  });
+
+  it("notes each visit of the scheduler in a file of its own, and reads it back", async () => {
+    const files = new Map<string, Blob>();
+    const upload = vi.fn(async (path: string, body: Blob, options: unknown) => {
+      files.set(path, body);
+      return { data: { path }, error: null, options };
+    });
+    const client = {
+      storage: {
+        from: (bucket: string) => ({
+          upload,
+          download: async (path: string) =>
+            bucket === "wedding-private" && files.has(path)
+              ? { data: { text: async () => "2027-03-01T08:00:00.000Z\n" }, error: null }
+              : { data: null, error: { message: "absent" } },
+        }),
+      },
+    } as never;
+    expect(await readJobRun(client)).toBeNull();
+    await markJobRun(client, new Date("2027-03-01T08:00:00Z"));
+    expect(upload).toHaveBeenCalledExactlyOnceWith("system/sends-job", expect.any(Blob), {
+      upsert: true,
+      contentType: "text/plain",
+    });
+    expect(await readJobRun(client)).toBe("2027-03-01T08:00:00.000Z");
+    // A note that is no date, or a storage that fails, reads as "never"; noting never throws.
+    const broken = {
+      storage: {
+        from: () => ({
+          upload: async () => {
+            throw new Error("stockage injoignable");
+          },
+          download: async () => ({ data: { text: async () => "bonjour" }, error: null }),
+        }),
+      },
+    } as never;
+    expect(await readJobRun(broken)).toBeNull();
+    await expect(markJobRun(broken)).resolves.toBeUndefined();
+    await expect(markJobRun({} as never)).resolves.toBeUndefined();
+    expect(await readJobRun({} as never)).toBeNull();
   });
 
   it("adds what to do to the refusals it knows, and nothing to the others", () => {

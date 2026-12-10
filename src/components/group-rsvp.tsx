@@ -474,9 +474,14 @@ function PersonReply({
   const [opened, setOpened] = useState(first);
   const shown = events.length > 0 && (opened || coming !== null);
   const [naming, setNaming] = useState(() => !firstName.trim() || !lastName.trim());
-  // A guest's reply needs an address and a number, both theirs to give. An administrator
-  // answering for someone needs one of the two, as the person may have only that.
+  // Who comes gives an address and a number, both theirs to give; an administrator answering
+  // for them needs one of the two, as the person may have only that. Who is not coming owes
+  // nothing: what they choose to give is only checked.
   const staff = !data.recipient;
+  // Set when the database still asks a guest who declines for one way to write to them.
+  const [needOne, setNeedOne] = useState(false);
+  const rule: "both" | "one" | "none" =
+    coming === true ? (staff ? "one" : "both") : needOne ? "one" : "none";
   const valid = (channel: "email" | "whatsapp", value: string) => {
     try {
       return !!normalizeContact(channel, value);
@@ -484,17 +489,18 @@ function PersonReply({
       return false;
     }
   };
+  const owed = (other: string) => rule === "both" || (rule === "one" && !other.trim());
   const emailFault = !email.trim()
-    ? staff && whatsapp.trim()
-      ? ""
-      : "missing"
+    ? owed(whatsapp)
+      ? "missing"
+      : ""
     : valid("email", email)
       ? ""
       : "invalid";
   const phoneFault = !whatsapp.trim()
-    ? staff && email.trim()
-      ? ""
-      : "missing"
+    ? owed(email)
+      ? "missing"
+      : ""
     : valid("whatsapp", fullNumber())
       ? ""
       : "invalid";
@@ -503,6 +509,12 @@ function PersonReply({
   const [flagged, setFlagged] = useState(false);
   // With something still to give, the fold starts open.
   const [contactOpen, setContactOpen] = useState(() => !!emailFault || !!phoneFault);
+  /** Coming or not, for every moment at once; who says they come is shown what is still to give. */
+  function answerAll(value: boolean) {
+    setComing(value);
+    const lacking = staff ? !email.trim() && !whatsapp.trim() : !email.trim() || !whatsapp.trim();
+    if (value && lacking) setContactOpen(true);
+  }
   const conflictEvent = conflict ? events.find((e) => e.id === conflict.eventId) : undefined;
 
   // A number typed without its country code takes the calling code chosen beside it.
@@ -535,12 +547,14 @@ function PersonReply({
       whatsapp: fullNumber(),
       consent,
     });
-    if (!input.success || emailFault || phoneFault) {
+    // Nothing typed by someone who owes nothing: there is nothing to check or to save.
+    const typed = !!email.trim() || !!whatsapp.trim();
+    if (emailFault || phoneFault || (typed && !input.success)) {
       setMessage(
         emailFault || phoneFault
-          ? staff
-            ? c.contactRequired
-            : copy.contactBoth
+          ? rule === "both"
+            ? copy.contactBoth
+            : c.contactRequired
           : consentFault
             ? copy.consentRequired
             : c.contactRequired,
@@ -553,7 +567,7 @@ function PersonReply({
     }
     setFlagged(false);
     try {
-      await contact({ data: input.data });
+      if (input.success) await contact({ data: input.data });
       for (const event of events) {
         const coming = answers[event.id] === true;
         const result = await save({
@@ -577,6 +591,15 @@ function PersonReply({
       }
       return "saved";
     } catch (e) {
+      // The database of an older set-up still asks whoever declines for one way to write to
+      // them: said on the fields, like any other missing detail.
+      if (rule === "none" && e instanceof Error && /E-mail ou WhatsApp requis/.test(e.message)) {
+        setNeedOne(true);
+        setFlagged(true);
+        setContactOpen(true);
+        setMessage(c.contactRequired);
+        return "invalid";
+      }
       setMessage(e instanceof Error ? e.message : copy.error);
       return "error";
     }
@@ -659,7 +682,7 @@ function PersonReply({
               disabled={!open}
               aria-label={`${copy.attending} — ${guest.name}`}
               aria-pressed={coming === true}
-              onClick={() => setComing(true)}
+              onClick={() => answerAll(true)}
             >
               {coming === true && <Check aria-hidden="true" />}
               {copy.attending}
@@ -669,7 +692,7 @@ function PersonReply({
               disabled={!open}
               aria-label={`${copy.absent} — ${guest.name}`}
               aria-pressed={coming === false}
-              onClick={() => setComing(false)}
+              onClick={() => answerAll(false)}
             >
               {coming === false && <X aria-hidden="true" />}
               {copy.absent}
@@ -807,7 +830,7 @@ function PersonReply({
               <ChevronDown aria-hidden="true" />
               <span>
                 {copy.contactRow}
-                {!staff && <em> · {copy.contactNeeded}</em>}
+                {rule === "both" && <em> · {copy.contactNeeded}</em>}
               </span>
             </button>
             {contactOpen && (
