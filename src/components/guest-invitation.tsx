@@ -142,7 +142,7 @@ function InvitationShell({
       className="invitation-shell"
       data-preview={preview}
       dir={localeDirection(locale)}
-      lang={locale === "ar-Latn" ? "ar" : locale}
+      lang={locale}
     >
       <img className="invitation-shell-art" src={garden.url} alt="" />
       <LanguageChoice locale={locale} onChange={onLocale} />
@@ -169,7 +169,7 @@ export function PrivateInvitation({
   const update = useServerFn(updateGuestDetails);
   const initial = data.recipient?.preferred_language ?? data.group.preferred_language;
   const [locale, setLocale] = useState<WeddingLocale>(
-    initial === "en" || initial === "ar" || initial === "ar-Latn" ? initial : "fr",
+    initial === "en" || initial === "ar" ? initial : "fr",
   );
   // The administrators' preview lives inside a dialog: it switches between the
   // card and the guest space in place instead of changing the address.

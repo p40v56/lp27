@@ -737,7 +737,7 @@ describe("Dress code", () => {
     expect(page).toBe(defaultDressCode);
     expect(page.tagline.fr).toBe("Tenue de soirée, couleur bienvenue !");
     expect(page.images).toEqual(["art:dresscode"]);
-    for (const locale of ["fr", "en", "ar", "ar-Latn"] as const)
+    for (const locale of ["fr", "en", "ar"] as const)
       for (const key of ["tagline", "note", "her", "him"] as const)
         expect(page[key][locale], `${key} ${locale}`).toBeTruthy();
     const { container } = render(
@@ -792,10 +792,7 @@ describe("Dress code", () => {
     expect(container.querySelector(".dress-tagline, .dress-band, .dress-art")).toBeNull();
     expect(container.querySelector(".dress-layout")).toHaveAttribute("data-art", "false");
     unmount();
-    for (const [locale, her, him] of [
-      ["ar", "للصبايا", "للشباب"],
-      ["ar-Latn", "Lal sabaya", "Lal shabeb"],
-    ] as const) {
+    for (const [locale, her, him] of [["ar", "للصبايا", "للشباب"]] as const) {
       const view = render(
         <DressCodeSection
           dressCode={{ her: { fr: "x" }, him: { fr: "y" }, body: {}, images: [] }}

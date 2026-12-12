@@ -5,6 +5,7 @@ import {
   codeTooSoon,
   phoneCodeBlock,
   phoneNumber,
+  recipientForEmail,
   recipientForNumber,
   signInMethods,
 } from "@/lib/sign-in";
@@ -108,6 +109,41 @@ describe("Whose space a phone number opens", () => {
         recipients: [camille, alex, other],
       })?.id,
     ).toBe("dana");
+  });
+});
+
+describe("Whose space an e-mail address opens", () => {
+  const camille = recipient("camille", "Camille Exemple", 1);
+  const dana = recipient("dana", "Dana Autre", 1, "g2");
+  const guests = [
+    guest("p1", "Camille Exemple", "", "camille@example.com"),
+    guest("p2", "Alex Exemple", "", "Alex@Example.com"),
+    guest("p3", "Sam Exemple"),
+    guest("q1", "Dana Autre", "", "dana@example.com", "g2"),
+    guest("q2", "Eli Autre", "", "partage@example.com", "g2"),
+    guest("p4", "Noa Exemple", "", "partage@example.com"),
+  ];
+  const who = (email: string, recipients = [camille, dana]) =>
+    recipientForEmail({ email, guests, recipients })?.id;
+
+  it("opens a head of family's own access with their address", () => {
+    expect(who("camille@example.com")).toBe("camille");
+    expect(who(" DANA@example.com ")).toBe("dana");
+  });
+
+  it("opens the group's space, through its head of family, with any other guest's address", () => {
+    expect(who("alex@example.com")).toBe("camille");
+    // The first access still valid stands for the group.
+    const second = recipient("second", "Sam Exemple", 2);
+    expect(who("alex@example.com", [second, camille, dana])).toBe("camille");
+    expect(who("alex@example.com", [second, dana])).toBe("second");
+  });
+
+  it("opens nothing with an unknown address, one shared by two groups, or a group without access", () => {
+    expect(who("inconnu@example.com")).toBeUndefined();
+    expect(who("")).toBeUndefined();
+    expect(who("partage@example.com")).toBeUndefined();
+    expect(who("alex@example.com", [dana])).toBeUndefined();
   });
 });
 

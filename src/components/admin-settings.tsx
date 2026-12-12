@@ -18,7 +18,8 @@ import { Field, Choice } from "./wedding-fields";
 import { SpotifyCheck } from "./admin-spotify";
 import { SignInSettings } from "./admin-sign-in";
 import { ServiceStatus } from "./admin-status";
-import { SiteDescriptionSettings } from "./admin-site";
+import { MailIllustration, SiteDescriptionSettings } from "./admin-site";
+import { linkTries } from "@/lib/short-link";
 import {
   instantToZonedTime,
   mealCountLimit,
@@ -36,7 +37,6 @@ const languages = [
   { value: "fr", label: "Français" },
   { value: "en", label: "English" },
   { value: "ar", label: "لبناني · arabe" },
-  { value: "ar-Latn", label: "Lebanese · latin" },
 ];
 const zones = ["Europe/Paris", "Europe/London", "Asia/Beirut"];
 
@@ -242,6 +242,7 @@ export function SettingsManager({
       </form>
       <div className="admin-panel-stack mt-10">
         <SiteDescriptionSettings data={data} />
+        <MailIllustration data={data} />
         <MessageLinks data={data} act={act} busy={busy} />
         <SignInSettings data={data} act={act} busy={busy} />
       </div>
@@ -250,35 +251,61 @@ export function SettingsManager({
 }
 
 /**
- * Whether a message written to an address or a number a group gave for one of
- * its members opens the group's space without sign-in. Applied at once. Such a
- * link is the access of the group's first recipient: whoever holds the address
- * or the number holds it, which is why it can be switched off.
+ * The links of the messages: their form, and whether a message written to an
+ * address or a number given for a guest opens the group's space without
+ * sign-in. Applied at once. Such a link is the access of the group's head of
+ * family: whoever holds the address or the number holds it, which is why it
+ * can be switched off.
  */
 function MessageLinks({ data, act, busy }: { data: ManagementData; act: Act; busy: boolean }) {
-  const direct = readSettings(data.settings).contactLinks;
+  const { contactLinks: direct, shortLinks: short } = readSettings(data.settings);
+  const origin = typeof window === "undefined" ? "" : window.location.host;
   return (
     <Panel title="Liens des messages" icon={Link2}>
-      <label className="flex items-start gap-3 text-sm">
-        <Checkbox
-          className="mt-0.5"
-          checked={direct}
-          disabled={busy}
-          onCheckedChange={(v) =>
-            void act({ kind: "settings", values: { contactLinks: v === true } })
-          }
-        />
-        <span>
-          Accès direct aussi depuis les adresses et numéros saisis par les invités
-          <span className="block text-xs text-muted-foreground">
-            Le lien de chaque message ouvre la page concernée, sans connexion. Vers l’adresse de
-            connexion d’un destinataire, c’est toujours le cas. Coché : les messages envoyés aux
-            adresses e-mail et numéros WhatsApp que les invités ont saisis pour leurs proches
-            portent aussi ce lien d’accès au groupe ; une adresse ou un numéro mal saisi donnerait
-            donc cet accès à un inconnu. Décoché : ces messages ouvrent la page de connexion.
+      <div className="grid gap-5">
+        <label className="flex items-start gap-3 text-sm">
+          <Checkbox
+            className="mt-0.5"
+            checked={short}
+            disabled={busy}
+            onCheckedChange={(v) =>
+              void act({ kind: "settings", values: { shortLinks: v === true } })
+            }
+          />
+          <span>
+            Liens courts : {origin || "le site"}/invite/nom-du-groupe/xxxx
+            <span className="block text-xs text-muted-foreground">
+              Le lien personnel porte le nom du groupe et quatre lettres ou chiffres. Quatre
+              caractères se devinent plus facilement qu’un lien long : après {linkTries.perGroup}{" "}
+              codes faux en une heure pour un groupe ({linkTries.overall} pour tout le site), les
+              liens courts attendent l’heure suivante et la connexion par code reste possible.
+              Renommer un groupe change son lien. Décoché : les messages portent le lien long, et
+              les liens courts déjà envoyés cessent de fonctionner. Les liens longs déjà envoyés
+              fonctionnent dans les deux cas.
+            </span>
           </span>
-        </span>
-      </label>
+        </label>
+        <label className="flex items-start gap-3 text-sm">
+          <Checkbox
+            className="mt-0.5"
+            checked={direct}
+            disabled={busy}
+            onCheckedChange={(v) =>
+              void act({ kind: "settings", values: { contactLinks: v === true } })
+            }
+          />
+          <span>
+            Accès direct aussi depuis les adresses et numéros des invités
+            <span className="block text-xs text-muted-foreground">
+              Le lien de chaque message ouvre la page concernée, sans connexion. Vers l’adresse du
+              chef de famille, c’est toujours le cas. Coché : les messages envoyés aux adresses
+              e-mail et numéros WhatsApp des autres invités portent aussi ce lien d’accès au groupe
+              ; une adresse ou un numéro mal saisi donnerait donc cet accès à un inconnu. Décoché :
+              ces messages ouvrent la page de connexion.
+            </span>
+          </span>
+        </label>
+      </div>
     </Panel>
   );
 }

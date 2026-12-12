@@ -130,6 +130,27 @@ export function readSiteDescription(values: unknown): SiteDescription {
   };
 }
 
+/** The illustration of the e-mails: where it is kept, or "" when the e-mails have none. */
+export type MailImage = { path: string; type: SiteImageType | "" };
+export const mailImagePath = /^mail\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Reads what was saved under "mail_image"; anything that is not understood is no illustration. */
+export function readMailImage(values: unknown): MailImage {
+  const all = values && typeof values === "object" ? (values as Record<string, unknown>) : {};
+  const saved = all["mail_image"];
+  const raw = saved && typeof saved === "object" ? (saved as Record<string, unknown>) : {};
+  const path =
+    typeof raw["path"] === "string" && mailImagePath.test(raw["path"]) ? raw["path"] : "";
+  const type = siteImageTypes.find((kind) => kind === raw["type"]);
+  return path && type ? { path, type } : { path: "", type: "" };
+}
+
+/** The address the e-mails' illustration is served at: an e-mail shows it long after it was sent. */
+export const mailImageUrl = (image: Pick<MailImage, "path">, origin: string) =>
+  image.path && origin
+    ? `${origin}/api/public/mail-image?v=${image.path.slice("mail/".length, "mail/".length + 8)}`
+    : "";
+
 /** What anyone may read of the site: a title and a sentence for each page, and the thumbnail's address. */
 export type SiteInfo = {
   titles: Record<SitePage, string>;

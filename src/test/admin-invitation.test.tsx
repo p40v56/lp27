@@ -61,7 +61,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 describe("Administrator invitation actions", () => {
-  it("creates a guest, access recipient and companions in one request", async () => {
+  it("creates a family, its head and the other guests in one request", async () => {
     const result = {
       groupId: "10000000-0000-4000-8000-000000000001",
       recipientId: "20000000-0000-4000-8000-000000000001",
@@ -69,13 +69,22 @@ describe("Administrator invitation actions", () => {
     calls.create.mockResolvedValue(result);
     const onCreated = vi.fn().mockResolvedValue(undefined);
     render(<AddInvitation data={data} onCreated={onCreated} />);
-    fireEvent.click(screen.getByRole("button", { name: "Ajouter un invité" }));
-    fireEvent.change(screen.getByLabelText("Nom de l’invité"), {
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter une famille" }));
+    fireEvent.change(screen.getByLabelText("Chef de famille (prénom et nom)"), {
       target: { value: "Camille Test" },
     });
-    fireEvent.change(screen.getByLabelText("E-mail de réception et de connexion"), {
+    fireEvent.change(screen.getByLabelText("E-mail du chef de famille"), {
       target: { value: "camille@example.com" },
     });
+    // The head of family has a number too, written with their agreement.
+    expect(screen.getByLabelText("Numéro WhatsApp du chef de famille")).toBeRequired();
+    fireEvent.change(screen.getByLabelText("Numéro WhatsApp du chef de famille"), {
+      target: { value: " +33 6 12 34 56 78 " },
+    });
+    const add = screen.getByRole("button", { name: "Ajouter et préparer le lien" });
+    expect(add).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /a accepté de recevoir les messages/ }));
+    expect(add).toBeEnabled();
     fireEvent.change(screen.getByLabelText("Autres personnes invitées dans ce groupe"), {
       target: { value: "Alex Test\nLou Test" },
     });
@@ -91,12 +100,16 @@ describe("Administrator invitation actions", () => {
         companions: ["Alex Test", "Lou Test"],
         events: ["30000000-0000-4000-8000-000000000001"],
         slots: 0,
+        whatsapp: "+33 6 12 34 56 78",
+        consent: true,
       },
     });
   });
   it("copies the newly issued personal link without sending an email", async () => {
     const token = "a".repeat(64);
-    calls.issue.mockResolvedValue({ token });
+    // The link is handed out as the site writes it: here in its short form.
+    const path = "invite/famille-test/k7wm";
+    calls.issue.mockResolvedValue({ token, path });
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     const onIssued = vi.fn().mockResolvedValue(undefined);
@@ -121,7 +134,7 @@ describe("Administrator invitation actions", () => {
     await waitFor(() => expect(onIssued).toHaveBeenCalledOnce());
     fireEvent.click(screen.getByRole("button", { name: "Copier le lien" }));
     await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/lien/${token}`),
+      expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/${path}`),
     );
     expect(calls.issue).toHaveBeenCalledExactlyOnceWith({ data: { id: "recipient" } });
   });

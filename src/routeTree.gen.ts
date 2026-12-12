@@ -16,7 +16,9 @@ import { Route as InfosRouteImport } from './routes/infos'
 import { Route as InvitationRouteImport } from './routes/invitation'
 import { Route as ReponseRouteImport } from './routes/reponse'
 import { Route as LienTokenRouteImport } from './routes/lien.$token'
+import { Route as ApiPublicMailImageRouteImport } from './routes/api/public/mail-image'
 import { Route as ApiPublicSiteImageRouteImport } from './routes/api/public/site-image'
+import { Route as InviteGroupCodeRouteImport } from './routes/invite.$group.$code'
 import { Route as ApiPublicHooksResendRouteImport } from './routes/api/public/hooks/resend'
 import { Route as ApiPublicJobsSendsRouteImport } from './routes/api/public/jobs/sends'
 import { Route as ApiPublicWhatsappWebhookRouteImport } from './routes/api/public/whatsapp/webhook'
@@ -56,9 +58,19 @@ const LienTokenRoute = LienTokenRouteImport.update({
   path: '/lien/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicMailImageRoute = ApiPublicMailImageRouteImport.update({
+  id: '/api/public/mail-image',
+  path: '/api/public/mail-image',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicSiteImageRoute = ApiPublicSiteImageRouteImport.update({
   id: '/api/public/site-image',
   path: '/api/public/site-image',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InviteGroupCodeRoute = InviteGroupCodeRouteImport.update({
+  id: '/invite/$group/$code',
+  path: '/invite/$group/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicHooksResendRoute = ApiPublicHooksResendRouteImport.update({
@@ -86,7 +98,9 @@ export interface FileRoutesByFullPath {
   '/invitation': typeof InvitationRoute
   '/reponse': typeof ReponseRoute
   '/lien/$token': typeof LienTokenRoute
+  '/api/public/mail-image': typeof ApiPublicMailImageRoute
   '/api/public/site-image': typeof ApiPublicSiteImageRoute
+  '/invite/$group/$code': typeof InviteGroupCodeRoute
   '/api/public/hooks/resend': typeof ApiPublicHooksResendRoute
   '/api/public/jobs/sends': typeof ApiPublicJobsSendsRoute
   '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
@@ -99,7 +113,9 @@ export interface FileRoutesByTo {
   '/invitation': typeof InvitationRoute
   '/reponse': typeof ReponseRoute
   '/lien/$token': typeof LienTokenRoute
+  '/api/public/mail-image': typeof ApiPublicMailImageRoute
   '/api/public/site-image': typeof ApiPublicSiteImageRoute
+  '/invite/$group/$code': typeof InviteGroupCodeRoute
   '/api/public/hooks/resend': typeof ApiPublicHooksResendRoute
   '/api/public/jobs/sends': typeof ApiPublicJobsSendsRoute
   '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
@@ -113,7 +129,9 @@ export interface FileRoutesById {
   '/invitation': typeof InvitationRoute
   '/reponse': typeof ReponseRoute
   '/lien/$token': typeof LienTokenRoute
+  '/api/public/mail-image': typeof ApiPublicMailImageRoute
   '/api/public/site-image': typeof ApiPublicSiteImageRoute
+  '/invite/$group/$code': typeof InviteGroupCodeRoute
   '/api/public/hooks/resend': typeof ApiPublicHooksResendRoute
   '/api/public/jobs/sends': typeof ApiPublicJobsSendsRoute
   '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
@@ -128,7 +146,9 @@ export interface FileRouteTypes {
     | '/invitation'
     | '/reponse'
     | '/lien/$token'
+    | '/api/public/mail-image'
     | '/api/public/site-image'
+    | '/invite/$group/$code'
     | '/api/public/hooks/resend'
     | '/api/public/jobs/sends'
     | '/api/public/whatsapp/webhook'
@@ -141,7 +161,9 @@ export interface FileRouteTypes {
     | '/invitation'
     | '/reponse'
     | '/lien/$token'
+    | '/api/public/mail-image'
     | '/api/public/site-image'
+    | '/invite/$group/$code'
     | '/api/public/hooks/resend'
     | '/api/public/jobs/sends'
     | '/api/public/whatsapp/webhook'
@@ -154,7 +176,9 @@ export interface FileRouteTypes {
     | '/invitation'
     | '/reponse'
     | '/lien/$token'
+    | '/api/public/mail-image'
     | '/api/public/site-image'
+    | '/invite/$group/$code'
     | '/api/public/hooks/resend'
     | '/api/public/jobs/sends'
     | '/api/public/whatsapp/webhook'
@@ -168,7 +192,9 @@ export interface RootRouteChildren {
   InvitationRoute: typeof InvitationRoute
   ReponseRoute: typeof ReponseRoute
   LienTokenRoute: typeof LienTokenRoute
+  ApiPublicMailImageRoute: typeof ApiPublicMailImageRoute
   ApiPublicSiteImageRoute: typeof ApiPublicSiteImageRoute
+  InviteGroupCodeRoute: typeof InviteGroupCodeRoute
   ApiPublicHooksResendRoute: typeof ApiPublicHooksResendRoute
   ApiPublicJobsSendsRoute: typeof ApiPublicJobsSendsRoute
   ApiPublicWhatsappWebhookRoute: typeof ApiPublicWhatsappWebhookRoute
@@ -225,11 +251,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LienTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/mail-image': {
+      id: '/api/public/mail-image'
+      path: '/api/public/mail-image'
+      fullPath: '/api/public/mail-image'
+      preLoaderRoute: typeof ApiPublicMailImageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/site-image': {
       id: '/api/public/site-image'
       path: '/api/public/site-image'
       fullPath: '/api/public/site-image'
       preLoaderRoute: typeof ApiPublicSiteImageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invite/$group/$code': {
+      id: '/invite/$group/$code'
+      path: '/invite/$group/$code'
+      fullPath: '/invite/$group/$code'
+      preLoaderRoute: typeof InviteGroupCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/hooks/resend': {
@@ -264,7 +304,9 @@ const rootRouteChildren: RootRouteChildren = {
   InvitationRoute: InvitationRoute,
   ReponseRoute: ReponseRoute,
   LienTokenRoute: LienTokenRoute,
+  ApiPublicMailImageRoute: ApiPublicMailImageRoute,
   ApiPublicSiteImageRoute: ApiPublicSiteImageRoute,
+  InviteGroupCodeRoute: InviteGroupCodeRoute,
   ApiPublicHooksResendRoute: ApiPublicHooksResendRoute,
   ApiPublicJobsSendsRoute: ApiPublicJobsSendsRoute,
   ApiPublicWhatsappWebhookRoute: ApiPublicWhatsappWebhookRoute,

@@ -5,7 +5,7 @@
 // addresses (with the server's access): the caller hands in the database client.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
-import { groupState, missingReplies, uniqueDestinations } from "./wedding-rules";
+import { groupState, missingReplies, normalizeContact, uniqueDestinations } from "./wedding-rules";
 import { readSettings, templateLanguageFor } from "./wedding-settings";
 import {
   awaitingLine,
@@ -35,6 +35,8 @@ import {
 import { recipientIdentityChanged } from "./invitation-input";
 import { whatsappParam, type DeliveryChange } from "./delivery-events";
 import type { WeddingLocale } from "./wedding-copy";
+import { groupSlug, linkPath, linkTries, shortCode, sortTries, tryName } from "./short-link";
+import { mailImageUrl, readMailImage } from "./site-description";
 
 export type Client = SupabaseClient<Database>;
 type Settings = ReturnType<typeof readSettings>;
@@ -69,7 +71,7 @@ export async function allRows<T>(
 }
 
 const locale = (value: unknown): WeddingLocale | undefined =>
-  value === "fr" || value === "en" || value === "ar" || value === "ar-Latn" ? value : undefined;
+  value === "fr" || value === "en" || value === "ar" ? value : undefined;
 
 export type MessageInput = {
   groups: string[];
@@ -717,7 +719,7 @@ const hex = (bytes: Uint8Array) =>
  * database. It changes when the access is renewed (validAfter moves), and it
  * cannot be worked out without the server's own key.
  */
-async function linkToken(recipientId: string, validAfter: string) {
+export async function linkToken(recipientId: string, validAfter: string) {
   const secret = process.env["SUPABASE_SERVICE_ROLE_KEY"] ?? "";
   if (!secret) throw new Error("Lien personnel indisponible.");
   const encoder = new TextEncoder();
@@ -774,6 +776,163 @@ export async function personalToken(client: Client, recipientId: string, renew =
  */
 export const issuePersonalToken = (client: Client, recipientId: string) =>
   personalToken(client, recipientId, true);
+
+/**
+ * Writes the address and the number an administrator entered for a guest. A
+ * field left out is left as it is; an empty one is cleared. A number is only
+ * kept with the administrator's word that its owner agreed to be written to on
+ * WhatsApp; someone who asked for no more messages stays unsubscribed.
+ */
+export async function writeGuestContact(
+  c: Client,
+  guest: { id: string; group_id: string; email: string; whatsapp: string },
+  input: {
+    email?: string | undefined;
+    whatsapp?: string | undefined;
+    consent?: boolean | undefined;
+  },
+  userId: string,
+) {
+  if (input.email === undefined && input.whatsapp === undefined) return;
+  const email =
+    input.email === undefined
+      ? guest.email
+      : input.email
+        ? normalizeContact("email", input.email)
+        : "";
+  const whatsapp =
+    input.whatsapp === undefined
+      ? guest.whatsapp
+      : input.whatsapp
+        ? normalizeContact("whatsapp", input.whatsapp)
+        : "";
+  if (whatsapp && whatsapp !== guest.whatsapp && input.consent !== true)
+    throw new Error(
+      "Un numéro WhatsApp ne s’enregistre qu’avec l’accord de la personne : cochez la case qui le confirme.",
+    );
+  if (email !== guest.email || whatsapp !== guest.whatsapp)
+    checked(await c.from("wedding_guests").update({ email, whatsapp }).eq("id", guest.id));
+  const known = async (channel: "email" | "whatsapp", destination: string) =>
+    checked(
+      await c
+        .from("wedding_contacts")
+        .select("id,consent_at")
+        .eq("group_id", guest.group_id)
+        .eq("channel", channel)
+        .eq("destination", destination)
+        .maybeSingle(),
+    );
+  if (email && !(await known("email", email)))
+    checked(
+      await c.from("wedding_contacts").insert({
+        group_id: guest.group_id,
+        channel: "email",
+        destination: email,
+        confirmed_by: userId,
+      }),
+    );
+  if (whatsapp && input.consent === true) {
+    const row = await known("whatsapp", whatsapp);
+    const agreed = { consent_at: new Date().toISOString(), confirmed_by: userId };
+    if (!row)
+      checked(
+        await c.from("wedding_contacts").insert({
+          group_id: guest.group_id,
+          channel: "whatsapp",
+          destination: whatsapp,
+          ...agreed,
+        }),
+      );
+    else if (!row.consent_at)
+      checked(await c.from("wedding_contacts").update(agreed).eq("id", row.id));
+  }
+}
+
+const sha256 = async (text: string) =>
+  hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
+
+/** The fingerprint the database keeps of a personal link. */
+export const linkFingerprint = sha256;
+
+/** Where the wrong tries of short links are kept, in the private storage: one folder a group, one for all. */
+const triesFolder = (slug: string) => `system/link-tries/${slug ? `g-${slug}` : "all"}`;
+
+async function countedTries(admin: Client, folder: string, now: number) {
+  const listed = await admin.storage
+    .from("wedding-private")
+    .list(folder, { limit: 200, sortBy: { column: "name", order: "desc" } });
+  // A list that cannot be read counts as full: a short link is not opened on a guess.
+  if (listed.error) return Number.POSITIVE_INFINITY;
+  const { counted, expired } = sortTries(
+    (listed.data ?? []).map((file) => file.name),
+    now,
+  );
+  if (expired.length)
+    await admin.storage.from("wedding-private").remove(expired.map((name) => `${folder}/${name}`));
+  return counted.length;
+}
+
+/** Too many wrong codes were tried within the hour, for this group or for the whole site: short links wait. */
+export async function linkTriesExceeded(admin: Client, slug: string, now = Date.now()) {
+  const [group, overall] = await Promise.all([
+    countedTries(admin, triesFolder(slug), now),
+    countedTries(admin, triesFolder(""), now),
+  ]);
+  return group >= linkTries.perGroup || overall >= linkTries.overall;
+}
+
+/** Keeps a wrong try, so that codes cannot be tried one after the other. */
+export async function noteLinkTry(admin: Client, slug: string, now = Date.now()) {
+  const salt = hex(crypto.getRandomValues(new Uint8Array(4)));
+  const body = new Uint8Array(0);
+  await Promise.all(
+    [triesFolder(slug), triesFolder("")].map((folder) =>
+      admin.storage
+        .from("wedding-private")
+        .upload(`${folder}/${tryName(now, salt)}`, body, { contentType: "text/plain" }),
+    ),
+  );
+}
+
+/**
+ * The access a short link stands for: the group's name as an address writes
+ * it, and four characters. The four characters are worked out again from each
+ * access of the groups of that name, and compared; nothing is kept that would
+ * give them away. Four characters can be guessed, so wrong tries are counted:
+ * past a few within the hour, for one group or for the whole site, short links
+ * wait (even the right one) and the sign-in by code remains. The code of a
+ * link that was never handed out, or was replaced since, opens nothing.
+ */
+export async function shortLinkHolder(admin: Client, slug: string, code: string, now = Date.now()) {
+  const saved = checked(await admin.from("wedding_settings").select("values").single());
+  if (!readSettings(saved?.values).shortLinks) return null;
+  if (await linkTriesExceeded(admin, slug, now)) return null;
+  const groups = (
+    await allRows((from, to) =>
+      admin.from("invitation_groups").select("id,display_name").order("id").range(from, to),
+    )
+  ).filter((group) => groupSlug(group.display_name) === slug);
+  const holders = groups.length
+    ? (checked(
+        await admin
+          .from("invitation_recipients")
+          .select("id,sign_in_email,user_id,revoked_at,access_valid_after,token_hash")
+          .in(
+            "group_id",
+            groups.map((group) => group.id),
+          )
+          .is("revoked_at", null),
+      ) ?? [])
+    : [];
+  for (const holder of holders) {
+    if (!holder.user_id || !holder.token_hash) continue;
+    const token = await linkToken(holder.id, holder.access_valid_after);
+    if (shortCode(token) !== code || (await sha256(token)) !== holder.token_hash) continue;
+    return { ...holder, token_hash: holder.token_hash };
+  }
+  await noteLinkTry(admin, slug, now);
+  return null;
+}
 
 /** How many messages one call sends at most, to stay well within the time a call may take. */
 export const sendBatch = 5;
@@ -833,7 +992,10 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
   const groups = none
     ? []
     : (checked(
-        await c.from("invitation_groups").select("id,preferred_language").in("id", send.group_ids),
+        await c
+          .from("invitation_groups")
+          .select("id,preferred_language,display_name")
+          .in("id", send.group_ids),
       ) ?? []);
   const recipients = none
     ? []
@@ -954,7 +1116,19 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
         // An invitation is nothing without its link; any other message still leaves, with the sign-in.
         if (kind === "invitation") throw error;
       }
-      const link = mailLink(page, origin, token);
+      // The link in its short form (the group's name and four characters) unless the settings say otherwise.
+      const holderGroup = groups.find((g) => g.id === holder?.group_id) ?? group;
+      const link = mailLink(
+        page,
+        origin,
+        token
+          ? linkPath({
+              token,
+              groupName: holderGroup?.display_name ?? "",
+              short: config.shortLinks,
+            })
+          : undefined,
+      );
       if (whatsapp) {
         outcome = await deliverWhatsApp({
           to: delivery.destination,
@@ -973,6 +1147,8 @@ export async function processSend(c: Client, sendId: string, origin: string, lim
           locale: language,
           link,
           coupleNames: config.coupleNames,
+          title: group?.display_name ?? "",
+          image: mailImageUrl(readMailImage(settings), origin),
           ...(missing ? { missing } : {}),
         });
         outcome = await deliverEmail({

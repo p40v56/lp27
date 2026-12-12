@@ -16,6 +16,7 @@ vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("@/lib/wedding.functions", () => ({
   requestGuestCode: vi.fn(),
   verifyGuestPhoneCode: vi.fn(),
+  verifyGuestEmailCode: vi.fn(),
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: {} } }));
 
@@ -45,8 +46,9 @@ describe("Public landing page", () => {
     fireEvent.click(screen.getByRole("button", { name: "عربي" }));
     expect(screen.getByRole("button", { name: "مساحة المعازيم" })).toBeInTheDocument();
     expect(container.querySelector("main")).toHaveAttribute("dir", "rtl");
-    fireEvent.click(screen.getByRole("button", { name: "3arabi" }));
-    expect(screen.getByRole("button", { name: "Masa7et el ma3azim" })).toBeInTheDocument();
+    // Lebanese in Latin letters is no longer offered.
+    expect(screen.queryByRole("button", { name: "3arabi" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Français" }));
     expect(container.querySelector("main")).toHaveAttribute("dir", "ltr");
   });
 });

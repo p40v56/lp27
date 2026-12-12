@@ -48,7 +48,6 @@ const languages: { value: WeddingLocale; label: string }[] = [
   { value: "fr", label: "Français" },
   { value: "en", label: "English" },
   { value: "ar", label: "لبناني · arabe" },
-  { value: "ar-Latn", label: "Lebanese · latin" },
 ];
 const alignments: { value: CardAlign; label: string }[] = [
   { value: "start", label: "À gauche" },
@@ -548,7 +547,7 @@ export function InvitationDesignManager({
             <div
               className="card-preview-paper private-postcard"
               dir={locale === "ar" ? "rtl" : "ltr"}
-              lang={locale === "ar-Latn" ? "ar" : locale}
+              lang={locale}
             >
               <InvitationCard
                 design={{ blocks }}

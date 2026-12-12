@@ -167,7 +167,7 @@ const secret = /token|^url$|Url$/;
 const sheetTitles: Record<string, string> = {
   groups: "Groupes",
   guests: "Invités",
-  recipients: "Destinataires",
+  recipients: "Chefs de famille",
   events: "Moments",
   eligibility: "Invitations aux moments",
   responses: "Réponses",

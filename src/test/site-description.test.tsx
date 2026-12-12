@@ -8,6 +8,8 @@ import {
   readSiteDescription,
   siteHead,
   siteImageUrl,
+  mailImageUrl,
+  readMailImage,
   sitePageDefaults,
   sitePages,
   spaceTitle,
@@ -22,6 +24,7 @@ const calls = vi.hoisted(() => ({ save: vi.fn(), scheduler: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/lib/wedding.functions", () => ({
   saveSiteDescription: calls.save,
+  saveMailImage: vi.fn(),
   schedulerStatus: calls.scheduler,
 }));
 
@@ -171,6 +174,41 @@ describe("The thumbnail as link previews ask for it", () => {
     expect(answer.headers.get("Cache-Control")).toBe("public, max-age=86400");
     expect([...new Uint8Array(await answer.arrayBuffer())]).toEqual([1, 2, 3]);
     expect(download).toHaveBeenCalledExactlyOnceWith(picture);
+  });
+
+  it("serves the illustration of the e-mails at its own address, and only that picture", async () => {
+    const illustration = "mail/87654321-aaaa-4bbb-8ccc-1234567890ab";
+    const values = {
+      site_description: { image: picture, imageType: "image/png" },
+      mail_image: { path: illustration, type: "image/webp" },
+    };
+    expect(readMailImage(values)).toEqual({ path: illustration, type: "image/webp" });
+    expect(mailImageUrl(readMailImage(values), "https://site.example")).toBe(
+      "https://site.example/api/public/mail-image?v=87654321",
+    );
+    // Its address says nothing of where it is kept, and there is none without a site address.
+    expect(mailImageUrl(readMailImage(values), "")).toBe("");
+    const { access, download } = client(values, {
+      data: { arrayBuffer: async () => new Uint8Array([4, 5]).buffer } as Blob,
+      error: null,
+    });
+    const answer = await handleSiteImage(access, "mail");
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get("Content-Type")).toBe("image/webp");
+    expect([...new Uint8Array(await answer.arrayBuffer())]).toEqual([4, 5]);
+    expect(download).toHaveBeenCalledExactlyOnceWith(illustration);
+    // A place that is not the e-mails' folder is no illustration: nothing is read.
+    for (const wrong of [
+      { path: picture, type: "image/png" },
+      { path: "system/sends-job", type: "image/png" },
+      { path: illustration, type: "text/html" },
+      "mail/x",
+    ]) {
+      expect(readMailImage({ mail_image: wrong })).toEqual({ path: "", type: "" });
+      const other = client({ mail_image: wrong }, { data: new Blob(["x"]), error: null });
+      expect((await handleSiteImage(other.access, "mail")).status).toBe(404);
+      expect(other.download).not.toHaveBeenCalled();
+    }
   });
 
   it("answers that there is nothing when no thumbnail was chosen, or when it cannot be read", async () => {

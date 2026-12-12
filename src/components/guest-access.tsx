@@ -12,7 +12,11 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { SignInChoice } from "@/components/sign-in-choice";
-import { requestGuestCode, verifyGuestPhoneCode } from "@/lib/wedding.functions";
+import {
+  requestGuestCode,
+  verifyGuestEmailCode,
+  verifyGuestPhoneCode,
+} from "@/lib/wedding.functions";
 import type { SignInMethod } from "@/lib/sign-in";
 import { weddingCopy, localeDirection, type WeddingLocale } from "@/lib/wedding-copy";
 import { supabase } from "@/integrations/supabase/client";
@@ -26,6 +30,7 @@ export function GuestAccess({ locale }: { locale: WeddingLocale }) {
   const copy = weddingCopy[locale];
   const send = useServerFn(requestGuestCode);
   const verifyPhone = useServerFn(verifyGuestPhoneCode);
+  const verifyEmail = useServerFn(verifyGuestEmailCode);
   const cache = useQueryClient();
   const navigate = useNavigate();
   const [method, setMethod] = useState<SignInMethod>("email");
@@ -122,11 +127,17 @@ export function GuestAccess({ locale }: { locale: WeddingLocale }) {
         if (error) throw new Error(copy.invalid);
         await enter();
       } else {
-        const { error } = await supabase.auth.verifyOtp({
-          email,
-          token: code.trim(),
-          type: "magiclink",
-        });
+        // Checked behind the site too: the address may be a guest's own, which opens the space
+        // of their group through the access of its head of family.
+        let session: Awaited<ReturnType<typeof verifyEmail>>;
+        try {
+          session = await verifyEmail({
+            data: { email: email.trim().toLowerCase(), code: code.trim() },
+          });
+        } catch {
+          throw new Error(copy.invalid);
+        }
+        const { error } = await supabase.auth.setSession(session);
         if (error) throw new Error(copy.invalid);
         await enter();
       }

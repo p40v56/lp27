@@ -155,7 +155,7 @@ describe("Who a message is meant for", () => {
         reply: "coming",
         event: "e1",
         eventMode: "invited",
-        language: "ar-Latn",
+        language: "ar",
       }),
     ).toEqual({
       scope: "guests",
@@ -164,7 +164,7 @@ describe("Who a message is meant for", () => {
       reply: "coming",
       event: "e1",
       eventMode: "invited",
-      language: "ar-Latn",
+      language: "ar",
     });
   });
 
@@ -292,7 +292,9 @@ describe("The words of a message, language by language", () => {
     expect(textFor(texts, "en", "fr")).toEqual({ subject: "Nouvelles", body: "Hello" });
     // Arabic has no text: it reads the main language.
     expect(textFor(texts, "ar", "fr")).toEqual({ subject: "Nouvelles", body: "Bonjour" });
-    expect(textFor(texts, "ar-Latn", "en")).toEqual({ subject: "Nouvelles", body: "Hello" });
+    expect(textFor(texts, "ar", "en")).toEqual({ subject: "Nouvelles", body: "Hello" });
+    // A language that is no longer one of the site's reads as "none".
+    expect(readAudience({ language: "ar-Latn" }).language).toBe("");
     expect(textFor({ en: { subject: "News", body: "Hello" } }, "fr", "fr")).toEqual({
       subject: "News",
       body: "Hello",
@@ -448,12 +450,14 @@ describe("What the site adds around a message", () => {
   });
 
   it("names the page on the button of a link that signs in, the guest space otherwise", () => {
-    expect(mailFrame("fr", "card", true).button).toBe("Ouvrir mon invitation");
+    expect(mailFrame("fr", "card", true).button).toBe("Ouvrir l’invitation");
     expect(mailFrame("fr", "card", false).button).toBe("Ouvrir l’espace invités");
     expect(mailFrame("fr", "dresscode", false).button).toBe("Dress code");
     expect(mailFrame("en", "seating", true)).toMatchObject({
       button: "Find my table",
-      note: "This link is personal: please do not forward it.",
+      note: "Your link is personal. Please do not share it.",
+      kicker: "Wedding invitation",
+      signOff: "See you very soon,",
     });
     expect(mailFrame("en", "seating", false).note).toBe(
       "Sign in with the e-mail address this message was sent to.",

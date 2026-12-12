@@ -36,19 +36,15 @@ export const goalStarts: Record<
     texts: {
       fr: {
         subject: "Vous êtes invités à notre mariage",
-        body: "Bonjour,\n\nNous serions très heureux de vous compter parmi nous pour notre mariage.\n\nLe bouton ci-dessous ouvre votre invitation : vous y trouverez le programme et pourrez nous répondre en quelques instants.\n\nÀ très bientôt !",
+        body: "Nous serions très heureux de vous retrouver pour célébrer notre mariage.\n\nVous trouverez dans votre invitation le programme de la journée et pourrez nous indiquer si vous serez des nôtres.",
       },
       en: {
         subject: "You are invited to our wedding",
-        body: "Hello,\n\nWe would be delighted to have you with us for our wedding.\n\nThe button below opens your invitation: you will find the programme there and can reply in a few moments.\n\nSee you very soon!",
+        body: "We would be delighted to have you with us to celebrate our wedding.\n\nYour invitation holds the programme of the day, and lets you tell us whether you will join us.",
       },
       ar: {
         subject: "معزومين عَ عرسنا",
-        body: "مرحبا،\n\nمنتشرّف بوجودكن معنا بعرسنا.\n\nالزرّ تحت بيفتح دعوتكن: بتلاقوا فيها البرنامج وفيكن تجاوبونا بكم ثانية.\n\nناطرينكن!",
-      },
-      "ar-Latn": {
-        subject: "Ma3zoumin 3a 3ersna",
-        body: "Mar7aba,\n\nMnetsharraf bi woujoudkon ma3na bi 3ersna.\n\nEl zerr ta7t byefta7 da3wetkon: btle2o fiya el bernamej w fikon tjewbouna bi kam senye.\n\nNatrinkon!",
+        body: "منتشرّف بوجودكن معنا لنحتفل بعرسنا.\n\nبدعوتكن بتلاقوا برنامج النهار، وفيكن تخبّرونا إذا رح تكونوا معنا.",
       },
     },
   },
@@ -68,10 +64,6 @@ export const goalStarts: Record<
         subject: "جوابكن عَ دعوتنا",
         body: "مرحبا،\n\nبعد ما وصلتنا كل الأجوبة عَ دعوتنا. الزرّ تحت بيفتح دغري صفحة الجواب، وما بتاخد إلا كم ثانية.\n\nشكراً!",
       },
-      "ar-Latn": {
-        subject: "Jawabkon 3a da3wetna",
-        body: "Mar7aba,\n\nBa3d ma wosletna kell el ajwibe 3a da3wetna. El zerr ta7t byefta7 deghre saf7et el jaweb, w ma btekhod ella kam senye.\n\nShukran!",
-      },
     },
   },
   inform: { page: "itinerary", reply: "any", texts: {} },
@@ -81,19 +73,15 @@ export const goalStarts: Record<
     texts: {
       fr: {
         subject: "Merci !",
-        body: "Bonjour,\n\nMerci du fond du cœur d’avoir partagé cette journée avec nous. Votre présence a compté plus que tout.\n\nÀ très bientôt !",
+        body: "Bonjour,\n\nMerci du fond du cœur d’avoir partagé cette journée avec nous. Votre présence a compté plus que tout.",
       },
       en: {
         subject: "Thank you!",
-        body: "Hello,\n\nThank you from the bottom of our hearts for sharing this day with us. Your presence meant the world to us.\n\nSee you very soon!",
+        body: "Hello,\n\nThank you from the bottom of our hearts for sharing this day with us. Your presence meant the world to us.",
       },
       ar: {
         subject: "شكراً!",
         body: "مرحبا،\n\nشكراً من كل قلبنا إنكن شاركتونا هالنهار. وجودكن كان أغلى شي.\n\nمنشوفكن عن قريب!",
-      },
-      "ar-Latn": {
-        subject: "Shukran!",
-        body: "Mar7aba,\n\nShukran men kell albna enno sherektouna hal nhar. Woujoudkon ken aghla shi.\n\nMenshoufkon 3an arib!",
       },
     },
   },

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import {
   awaitingLine,
+  codeMailWords,
   composeMail,
   weddingOf,
   linkTarget,
@@ -68,14 +69,21 @@ describe("E-mail to a guest", () => {
   };
 
   it("carries the personal link behind the invitation button, in the reader's language", () => {
-    const link = mailLink("card", "https://lp27.fr", "a".repeat(64));
+    const link = mailLink("card", "https://lp27.fr", `lien/${"a".repeat(64)}`);
     expect(link).toBe(`https://lp27.fr/lien/${"a".repeat(64)}`);
+    // The short form: the group's name and four characters, then the page when it is not the card.
+    expect(mailLink("card", "https://lp27.fr", "invite/famille-test/k7wm")).toBe(
+      "https://lp27.fr/invite/famille-test/k7wm",
+    );
+    expect(mailLink("replies", "https://lp27.fr", "invite/famille-test/k7wm")).toBe(
+      "https://lp27.fr/invite/famille-test/k7wm#replies",
+    );
     const mail = composeMail({ ...base, kind: "invitation", locale: "en", link });
     expect(mail.subject).toBe("Notre mariage");
     expect(mail.html).toContain(`href="${link}"`);
-    expect(mail.html).toContain("Open my invitation");
-    expect(mail.html).toContain("This link is personal");
-    expect(mail.text).toContain(`Open my invitation : ${link}`);
+    expect(mail.html).toContain("Open the invitation");
+    expect(mail.html).toContain("Your link is personal. Please do not share it.");
+    expect(mail.text).toContain(`Open the invitation : ${link}`);
   });
 
   it("never lets the written text become HTML", () => {
@@ -84,24 +92,102 @@ describe("E-mail to a guest", () => {
       kind: "announcement",
       locale: "fr",
       link: "https://lp27.fr/",
+      title: "Famille <b>Test</b>",
+      image: 'https://lp27.fr/api/public/mail-image?v="x',
       body: 'Bonjour <script>alert(1)</script> "tous"',
     });
     expect(mail.html).not.toContain("<script>");
+    expect(mail.html).not.toContain("<b>");
     expect(mail.html).toContain("&lt;script&gt;alert(1)&lt;/script&gt; &quot;tous&quot;");
-    expect(mail.html).toContain(">Mariage de Léa &amp; Philippe</p>");
-    expect(mail.text.startsWith("Mariage de Léa & Philippe\n\n")).toBe(true);
+    expect(mail.html).toContain(">Famille &lt;b&gt;Test&lt;/b&gt;</p>");
+    expect(mail.html).toContain('src="https://lp27.fr/api/public/mail-image?v=&quot;x"');
   });
 
-  it("opens with the wedding of the couple, in the reader's language", () => {
+  it("is one card: the group's name written large, the text, the button, the couple's signature", () => {
+    const mail = composeMail({
+      ...base,
+      kind: "invitation",
+      locale: "fr",
+      link: "https://lp27.fr/invite/famille-test/k7wm",
+      title: "Famille Test",
+      image: "https://lp27.fr/api/public/mail-image?v=12345678",
+    });
+    const order = [
+      ">Invitation au mariage</p>",
+      ">Famille Test</p>",
+      "voici votre invitation.",
+      ">Ouvrir l’invitation&nbsp;&nbsp;→</a>",
+      ">À très bientôt,</p>",
+      ">Léa &amp; Philippe</p>",
+      "Votre lien est personnel. Merci de ne pas le partager.",
+      '<img src="https://lp27.fr/api/public/mail-image?v=12345678"',
+      "Vous recevez ce message parce que vous êtes invité à notre mariage.",
+    ].map((piece) => mail.html.indexOf(piece));
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // Two parts side by side, which follow each other on a narrow screen.
+    expect(mail.html.match(/class="lp-col/g)).toHaveLength(2);
+    expect(mail.html).toContain("@media (max-width:620px){.lp-col{display:block!important");
+    // The picture is shown in an arch; a mailbox that does not round pictures shows it whole.
+    expect(mail.html).toContain("border-radius:300px 300px 0 0");
+    expect(mail.text).toBe(
+      [
+        "Invitation au mariage",
+        "Famille Test",
+        base.body,
+        "Ouvrir l’invitation : https://lp27.fr/invite/famille-test/k7wm",
+        "À très bientôt,\nLéa & Philippe",
+        "Votre lien est personnel. Merci de ne pas le partager.",
+        "Vous recevez ce message parce que vous êtes invité à notre mariage.",
+      ].join("\n\n"),
+    );
+  });
+
+  it("stands as the text alone when the e-mails have no illustration", () => {
+    const mail = composeMail({
+      ...base,
+      kind: "invitation",
+      locale: "fr",
+      link: "https://lp27.fr/",
+      title: "Famille Test",
+    });
+    expect(mail.html).not.toContain("<img");
+    expect(mail.html.match(/class="lp-col/g)).toHaveLength(1);
+  });
+
+  it("writes a sign-in code large, without any button or link", () => {
+    const words = codeMailWords("fr");
+    const mail = composeMail({
+      kind: "announcement",
+      subject: words.subject,
+      body: `${words.body}\n\n${words.expires}`,
+      locale: "fr",
+      code: "482913",
+      coupleNames: "Léa & Philippe",
+    });
+    expect(mail.subject).toBe("Votre code d’accès");
+    expect(mail.html).toContain(">482913</p>");
+    expect(mail.html).not.toContain("<a ");
+    expect(mail.html).not.toContain("Votre lien est personnel");
+    // The code stands right under the sentence that announces it.
+    expect(mail.html.indexOf(">482913</p>")).toBeGreaterThan(mail.html.indexOf(words.body));
+    expect(mail.html.indexOf(">482913</p>")).toBeLessThan(mail.html.indexOf("Ce code expire"));
+    expect(mail.text).toContain(`${words.body}\n\n482913\n\n${words.expires}`);
+    for (const locale of ["en", "ar"] as const) {
+      const other = codeMailWords(locale);
+      expect(other.subject && other.body && other.expires).toBeTruthy();
+    }
+  });
+
+  it("names the wedding of the couple when the reader's group is not known", () => {
     expect(weddingOf("Léa & Philippe", "fr")).toBe("Mariage de Léa & Philippe");
     // French elides before a vowel or a silent h.
     expect(weddingOf(" Élise et Hugo ", "fr")).toBe("Mariage d’Élise et Hugo");
     expect(weddingOf("Hélène et Marc", "fr")).toBe("Mariage d’Hélène et Marc");
     expect(weddingOf("Léa & Philippe", "en")).toBe("The wedding of Léa & Philippe");
     expect(weddingOf("Léa & Philippe", "ar")).toBe("عرس Léa & Philippe");
-    expect(weddingOf("Léa & Philippe", "ar-Latn")).toBe("3ers Léa & Philippe");
-    // No names in the settings: no heading at all, in the page or in the plain text.
     expect(weddingOf("  ", "fr")).toBe("");
+    // No names in the settings: no name written large and no signature, in the page or in the plain text.
     const bare = composeMail({
       ...base,
       coupleNames: "",
@@ -109,8 +195,10 @@ describe("E-mail to a guest", () => {
       locale: "fr",
       link: "https://lp27.fr/",
     });
-    expect(bare.html).not.toContain("Mariage");
-    expect(bare.text.startsWith("Bonjour")).toBe(true);
+    expect(bare.html).not.toContain("Mariage de");
+    expect(bare.html).not.toContain('class="lp-title"');
+    expect(bare.html).not.toContain("À très bientôt");
+    expect(bare.text.startsWith("Invitation au mariage\n\nBonjour")).toBe(true);
     const english = composeMail({
       ...base,
       kind: "announcement",
@@ -118,6 +206,7 @@ describe("E-mail to a guest", () => {
       link: "https://lp27.fr/",
     });
     expect(english.html).toContain(">The wedding of Léa &amp; Philippe</p>");
+    expect(english.html).toContain(">See you very soon,</p>");
   });
 
   it("keeps paragraphs and line breaks, and writes right to left in Arabic", () => {
@@ -127,28 +216,32 @@ describe("E-mail to a guest", () => {
       locale: "ar",
       link: "https://lp27.fr/",
     });
-    expect(mail.html).toContain('dir="rtl"');
+    expect(mail.html.match(/dir="rtl"/g)).toHaveLength(2);
     expect(mail.html).toContain(
       "Bonjour &lt;Camille&gt; &amp; Alex,<br>voici votre invitation.</p>",
     );
-    expect(mail.html.match(/<p style="margin:0 0 16px;line-height:1.6">/g)).toHaveLength(2);
+    expect(
+      mail.html.match(/<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#33302a">/g),
+    ).toHaveLength(2);
+    // The arrow of the button points the way the text is read.
+    expect(mail.html).toContain("&nbsp;&nbsp;←</a>");
   });
 
   it("opens the page a message is about, signed in when it carries a personal link", () => {
     const token = "b".repeat(64);
-    // With a personal link: straight to the page, and the note asks not to forward it.
+    // With a personal link: straight to the page, and the note asks not to share it.
     const direct = composeMail({
       ...base,
       kind: "reminder",
       locale: "fr",
       personal: true,
-      link: mailLink("replies", "https://lp27.fr", token),
+      link: mailLink("replies", "https://lp27.fr", `lien/${token}`),
       missing: "Il nous manque encore votre réponse.",
     });
     expect(direct.html).toContain(`href="https://lp27.fr/lien/${token}#replies"`);
-    expect(direct.html).toContain(">Votre réponse</a>");
+    expect(direct.html).toContain(">Votre réponse&nbsp;&nbsp;→</a>");
     expect(direct.html).toContain("Il nous manque encore votre réponse.");
-    expect(direct.html).toContain("Ce lien est personnel");
+    expect(direct.html).toContain("Votre lien est personnel");
     expect(direct.text).toContain(`Votre réponse : https://lp27.fr/lien/${token}#replies`);
     // Without one: the same page, behind the sign-in.
     const plain = composeMail({
@@ -158,7 +251,7 @@ describe("E-mail to a guest", () => {
       link: mailLink("seating", "https://lp27.fr"),
     });
     expect(plain.html).toContain('href="https://lp27.fr/reponse#seating"');
-    expect(plain.html).toContain(">Find my table</a>");
+    expect(plain.html).toContain(">Find my table&nbsp;&nbsp;→</a>");
     expect(plain.html).toContain("Sign in with the e-mail address");
     // An announcement opens the page chosen for it, by name.
     const chosen = composeMail({
@@ -168,9 +261,11 @@ describe("E-mail to a guest", () => {
       locale: "fr",
       link: mailLink("travel", "https://lp27.fr"),
     });
-    expect(chosen.html).toContain(">Venir et séjourner</a>");
+    expect(chosen.html).toContain(">Venir et séjourner&nbsp;&nbsp;→</a>");
     expect(mailLink("card", "https://lp27.fr")).toBe("https://lp27.fr/");
-    expect(mailLink("card", "https://lp27.fr", token)).toBe(`https://lp27.fr/lien/${token}`);
+    expect(mailLink("card", "https://lp27.fr", `lien/${token}`)).toBe(
+      `https://lp27.fr/lien/${token}`,
+    );
   });
 
   it("keeps the page of a message with its kind, and lands a link on that page", () => {
@@ -215,7 +310,7 @@ describe("E-mail to a guest", () => {
     expect(awaitingLine("en", { ...none, places: 2 })).toBe(
       "There are also 2 additional places to confirm.",
     );
-    for (const locale of ["ar", "ar-Latn"] as const)
+    for (const locale of ["ar"] as const)
       expect(awaitingLine(locale, { ...none, self: true, names: ["Sam"] })).toContain("Sam");
   });
 
@@ -225,7 +320,6 @@ describe("E-mail to a guest", () => {
     expect(awaitingLine("fr", mine)).toBe("Camille Exemple, il nous manque encore votre réponse.");
     expect(awaitingLine("en", mine)).toBe("Camille Exemple, we are still missing your reply.");
     expect(awaitingLine("ar", mine)).toBe("Camille Exemple، بعدنا ناطرين جوابكن.");
-    expect(awaitingLine("ar-Latn", mine)).toBe("Camille Exemple, ba3dna natrin jwebkon.");
     expect(awaitingLine("fr", { ...mine, names: ["Sam"], noContact: true })).toBe(
       "Camille Exemple, il nous manque encore votre réponse, ainsi que celle de Sam. Nous n’avons pas de coordonnées pour leur écrire directement.",
     );
@@ -235,7 +329,7 @@ describe("E-mail to a guest", () => {
       "Camille Exemple, nous avons bien reçu votre réponse, merci ! Il nous manque encore celle de Sam.",
     );
     // Every case of every language carries every name it is given.
-    for (const locale of ["fr", "en", "ar", "ar-Latn"] as const)
+    for (const locale of ["fr", "en", "ar"] as const)
       for (const one of [
         mine,
         { ...mine, names: ["Sam Exemple", "Noa Exemple"] },
@@ -426,13 +520,13 @@ describe("Sending settings", () => {
       kind: "settings",
       values: {
         whatsappTemplate: "message_des_maries",
-        whatsappLanguages: { fr: "fr", en: "en_US", ar: "ar", "ar-Latn": "" },
+        whatsappLanguages: { fr: "fr", en: "en_US", ar: "ar" },
       },
     });
 
     const saved = {
       whatsapp_template: "message_des_maries",
-      whatsapp_languages: { fr: "fr", en: "en_US", ar: "ar", "ar-Latn": "" },
+      whatsapp_languages: { fr: "fr", en: "en_US", ar: "ar" },
     };
     rerender(
       <SendingSetup data={management(saved, connected)} act={act} busy={false} refresh={refresh} />,

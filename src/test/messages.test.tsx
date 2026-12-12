@@ -295,7 +295,7 @@ describe("Composing a message: who receives it", () => {
   it("counts the people as the audience is narrowed, and how each is reached", () => {
     page(<MessageManager data={management()} />);
     expect(reach()).toHaveTextContent(
-      "4 personne(s) concernée(s) : 4 écrite(s) directement, 0 via le destinataire de leur groupe, 0 injoignable(s).",
+      "4 personne(s) concernée(s) : 4 écrite(s) directement, 0 via le chef de famille de leur groupe, 0 injoignable(s).",
     );
     expect(reach()).toHaveTextContent("4 adresse(s) ou numéro(s) recevront le message");
     // Reply missing: Sam and Noa, and the place their group still has to confirm.
@@ -349,10 +349,10 @@ describe("Composing a message: who receives it", () => {
     // Without WhatsApp, Alex has no way of his own: Camille, who signs in for the group, is told.
     fireEvent.click(screen.getByRole("checkbox", { name: "WhatsApp" }));
     expect(reach()).toHaveTextContent(
-      "1 écrite(s) directement, 1 via le destinataire de leur groupe, 0 injoignable(s)",
+      "1 écrite(s) directement, 1 via le chef de famille de leur groupe, 0 injoignable(s)",
     );
     expect(reach()).toHaveTextContent("Écrites directement : Noa Smith");
-    expect(reach()).toHaveTextContent("Via le destinataire de leur groupe : Alex Exemple");
+    expect(reach()).toHaveTextContent("Via le chef de famille de leur groupe : Alex Exemple");
     // Without e-mail either way round: nobody signs in by WhatsApp, so Noa is out of reach.
     fireEvent.click(screen.getByRole("checkbox", { name: "WhatsApp" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "E-mail" }));
@@ -423,12 +423,27 @@ describe("Composing a message: its words", () => {
     write("Nouvelles", "Bonjour,\n\nle programme est en ligne.");
     choose("Le bouton du message ouvre", "travel");
     expect(preview().getByText("Nouvelles")).toBeInTheDocument();
-    expect(preview().getByText("Mariage d’A & B")).toBeInTheDocument();
+    // Above the text: the small line, then the name of the reader's group written large.
+    expect(preview().getByText("Invitation au mariage")).toBeInTheDocument();
+    expect(preview().getByText("Famille Exemple")).toBeInTheDocument();
+    expect(
+      preview().getByText("ajouté par le site : le nom du groupe de chaque destinataire"),
+    ).toBeInTheDocument();
     expect(preview().getByText("le programme est en ligne.")).toBeInTheDocument();
     expect(preview().getByText("Venir et séjourner")).toBeInTheDocument();
-    expect(preview().getByText(/Ce lien est personnel/)).toBeInTheDocument();
+    // Under the button: the couple's signature, then the note about the link.
+    expect(preview().getByText("À très bientôt,")).toBeInTheDocument();
+    expect(preview().getByText(/Votre lien est personnel/)).toBeInTheDocument();
     // News for everyone, each written to directly: no sentence is added.
-    expect(preview().getAllByText("ajouté par le site")).toHaveLength(2);
+    expect(preview().getAllByText("ajouté par le site")).toHaveLength(1);
+    // The e-mail exactly as it leaves is shown too, in a frame that runs nothing.
+    const frame = preview().getByTitle("E-mail tel qu’il sera reçu");
+    expect(frame).toHaveAttribute("sandbox", "");
+    const document = frame.getAttribute("srcdoc") ?? "";
+    expect(document).toContain(">Famille Exemple</p>");
+    expect(document).toContain("le programme est en ligne.</p>");
+    expect(document).toContain(">Venir et séjourner&nbsp;&nbsp;→</a>");
+    expect(document).toContain('href="#"');
     expect(preview().queryByText(/selon ce qui manque/)).toBeNull();
     // A reminder says what is missing; the example is a real reader of the language shown.
     choose("Réponse", "missing");
@@ -495,8 +510,8 @@ describe("Composing a message: its words", () => {
         locale: "fr",
         link: "https://site.example/",
       }).html;
-    expect(mail(true)).toContain(">Ouvrir mon invitation</a>");
-    expect(mail(false)).toContain(">Ouvrir l’espace invités</a>");
+    expect(mail(true)).toContain(">Ouvrir l’invitation&nbsp;&nbsp;→</a>");
+    expect(mail(false)).toContain(">Ouvrir l’espace invités&nbsp;&nbsp;→</a>");
   });
 });
 
@@ -515,7 +530,7 @@ describe("Sending a message for real", () => {
     const dialog = within(await openPreview());
     expect(
       dialog.getByText(
-        /4 personne\(s\) concernée\(s\) : 3\s+écrite\(s\) directement, 1 via le destinataire de leur\s+groupe, 0 injoignable\(s\)\. Le bouton ouvre :\s+Le programme\./,
+        /4 personne\(s\) concernée\(s\) : 3\s+écrite\(s\) directement, 1 via le chef de famille de leur\s+groupe, 0 injoignable\(s\)\. Le bouton ouvre :\s+Le programme\./,
       ),
     ).toBeInTheDocument();
     // The text each language receives, and for each destination what the site adds.

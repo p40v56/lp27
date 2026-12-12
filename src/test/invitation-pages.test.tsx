@@ -26,6 +26,7 @@ vi.mock("@/lib/spotify.functions", () => ({ spotifyTrackSearch: vi.fn(), checkSp
 vi.mock("@/lib/wedding.functions", () => ({
   schedulerStatus: async () => ({ key: false, seenAt: null }),
   saveSiteDescription: vi.fn(),
+  saveMailImage: vi.fn(),
   sendTestCode: vi.fn(),
   guestInvitation: vi.fn(),
   updateGuestDetails: calls.details,
@@ -38,6 +39,7 @@ vi.mock("@/lib/wedding.functions", () => ({
   shareMemoryNote: vi.fn(),
   requestGuestCode: vi.fn(),
   verifyGuestPhoneCode: vi.fn(),
+  verifyGuestEmailCode: vi.fn(),
 }));
 
 const group = "10000000-0000-4000-8000-000000000001";

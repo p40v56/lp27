@@ -137,13 +137,11 @@ describe("The name of a moment among the choices of the reply", () => {
       fr: "Un grand OUI",
       en: "A big YES",
       ar: "نعم كبيرة",
-      "ar-Latn": "Na3am kbire",
     };
     expect(replyLabel({ title, replyName: { fr: "Église" } })).toEqual({
       fr: "Église",
       en: "Church",
       ar: "الكنيسة",
-      "ar-Latn": "Knise",
     });
     // Whatever its capitals, accents, article or apostrophe, and from any language.
     expect(translateReplyName("  l’eglise ", "en")).toBe("Church");
@@ -154,7 +152,7 @@ describe("The name of a moment among the choices of the reply", () => {
     expect(translateReplyName("", "en")).toBe("");
     // The four words of the couple's own example all have a translation.
     for (const word of ["Église", "Cocktail", "Repas", "Soirée"])
-      for (const locale of ["en", "ar", "ar-Latn"] as const)
+      for (const locale of ["en", "ar"] as const)
         expect(translateReplyName(word, locale)).not.toBe("");
   });
 
@@ -169,7 +167,6 @@ describe("The name of a moment among the choices of the reply", () => {
       fr: "Lendemain",
       en: "Sunday brunch",
       ar: "Lendemain",
-      "ar-Latn": "Lendemain",
     });
     // Typed in English only: French reads the translation too.
     expect(replyLabel({ title, replyName: { en: "Dinner" } }).fr).toBe("Dîner");

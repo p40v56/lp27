@@ -33,8 +33,10 @@ import {
   type ManagementData,
 } from "@/lib/wedding.functions";
 import { readSettings } from "@/lib/wedding-settings";
+import { mailImageUrl, readMailImage } from "@/lib/site-description";
 import {
   awaitingLine,
+  composeMail,
   concernsLine,
   mailFrame,
   mailLink,
@@ -104,7 +106,6 @@ const tabNames: Record<WeddingLocale, string> = {
   fr: "Français",
   en: "Anglais",
   ar: "Arabe",
-  "ar-Latn": "Libanais latin",
 };
 // "No moment in particular" and "every language": a choice cannot be empty.
 const any = "all";
@@ -511,7 +512,30 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
       ? awaitingLine(shown, { self: true, answered: false, names: [], noContact: false, places: 0 })
       : "";
   const frame = mailFrame(shown, page, true);
-  const heading = weddingOf(settings.coupleNames, shown);
+  // The name written large in each e-mail is that of the reader's group: one of them is shown here.
+  const sampleGroup =
+    data.groups.find((g) => g.id === sample?.groupId)?.display_name ??
+    reach.rows
+      .map((row) => data.groups.find((g) => g.id === row.groupId)?.display_name)
+      .find(Boolean) ??
+    data.groups[0]?.display_name ??
+    "";
+  const heading = sampleGroup || weddingOf(settings.coupleNames, shown);
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  // The e-mail exactly as it leaves, with a link that opens nothing from this preview.
+  const rendered = composeMail({
+    kind: audienceKind(audience),
+    page,
+    personal: true,
+    subject: words.subject,
+    body: words.body || "Votre texte apparaîtra ici.",
+    locale: shown,
+    link: "#",
+    coupleNames: settings.coupleNames,
+    title: sampleGroup,
+    image: mailImageUrl(readMailImage(data.settings), origin),
+    ...(sampleLine ? { missing: sampleLine } : {}),
+  }).html;
   const groupsFound = data.groups.filter((g) =>
     plain(g.display_name).includes(plain(groupSearch.trim())),
   );
@@ -557,7 +581,7 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
           <Step
             number={2}
             title="À qui"
-            note="Le message est écrit à chaque personne concernée, à son adresse ou à son numéro. Celles qui n’en ont pas donné sont nommées au premier destinataire de leur groupe, qui reçoit le message pour elles."
+            note="Le message est écrit à chaque personne concernée, à son adresse ou à son numéro. Celles qui n’en ont pas donné sont nommées au chef de famille de leur groupe, qui reçoit le message pour elles."
           >
             <div className="message-filters">
               <Field label="Destinataires">
@@ -734,11 +758,11 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
                   <>
                     {" "}
                     : {reach.direct.length} écrite(s) directement, {reach.relayed.length} via le
-                    destinataire de leur groupe, {reach.unreachable.length} injoignable(s).
+                    chef de famille de leur groupe, {reach.unreachable.length} injoignable(s).
                   </>
                 )}
                 {reach.places > 0 &&
-                  ` ${reach.places} place(s) supplémentaire(s) à confirmer, dite(s) au destinataire du groupe.`}
+                  ` ${reach.places} place(s) supplémentaire(s) à confirmer, dite(s) au chef de famille du groupe.`}
               </p>
               <p className="text-xs text-muted-foreground">
                 {reach.rows.length} adresse(s) ou numéro(s) recevront le message par les canaux
@@ -758,7 +782,7 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
                   {reach.relayed.length > 0 && (
                     <p>
                       <span className="text-muted-foreground">
-                        Via le destinataire de leur groupe :
+                        Via le chef de famille de leur groupe :
                       </span>{" "}
                       {names(reach.relayed)}
                     </p>
@@ -837,11 +861,10 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
                 <p className="mail-preview-subject">
                   <span>Objet</span> {words.subject || "—"}
                 </p>
-                {heading && (
-                  <Auto>
-                    <p className="mail-preview-heading">{heading}</p>
-                  </Auto>
-                )}
+                <Auto note="ajouté par le site : le nom du groupe de chaque destinataire">
+                  <p className="mail-preview-kicker">{frame.kicker}</p>
+                  {heading && <p className="mail-preview-heading">{heading}</p>}
+                </Auto>
                 {words.body ? (
                   words.body.split(/\n{2,}/).map((paragraph, index) => (
                     <p key={index} className="whitespace-pre-wrap">
@@ -866,9 +889,29 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
                   <p>
                     <span className="mail-preview-button">{frame.button}</span>
                   </p>
+                  {settings.coupleNames && (
+                    <p>
+                      <em>{frame.signOff}</em>
+                      <br />
+                      {settings.coupleNames}
+                    </p>
+                  )}
                   <p className="mail-preview-small">{frame.note}</p>
                   <p className="mail-preview-small">{frame.footer}</p>
                 </Auto>
+                <details className="mail-render">
+                  <summary>Voir l’e-mail tel qu’il sera reçu</summary>
+                  <iframe
+                    title="E-mail tel qu’il sera reçu"
+                    sandbox=""
+                    srcDoc={rendered}
+                    className="mail-render-frame"
+                  />
+                  <p className="mail-preview-small">
+                    L’illustration se choisit dans Réglages → Illustration des e-mails. Sur un
+                    téléphone, le texte et l’illustration se suivent.
+                  </p>
+                </details>
               </div>
             </div>
           </Step>
@@ -1055,7 +1098,7 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
           {preview && (
             <p className="text-sm">
               {preview.reach.people} personne(s) concernée(s) : {preview.reach.direct.length}{" "}
-              écrite(s) directement, {preview.reach.relayed.length} via le destinataire de leur
+              écrite(s) directement, {preview.reach.relayed.length} via le chef de famille de leur
               groupe, {preview.reach.unreachable.length} injoignable(s). Le bouton ouvre :{" "}
               {pageName(page)}.
             </p>

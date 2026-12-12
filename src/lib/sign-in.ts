@@ -93,6 +93,30 @@ export function recipientForNumber<R extends Recipient>(input: {
   return own ?? groupReferent(signIns, groupId);
 }
 
+/**
+ * Whose space an e-mail address opens. The address of a head of family opens
+ * their own access. Any other guest's address opens their group's space too,
+ * through the access of the head of family, as long as the address belongs to
+ * one group only.
+ */
+export function recipientForEmail<R extends Recipient>(input: {
+  email: string;
+  guests: { group_id: string; email: string }[];
+  /** The people who sign in, revoked ones left out. */
+  recipients: R[];
+}): R | undefined {
+  const wanted = input.email.trim().toLowerCase();
+  if (!wanted) return undefined;
+  const own = input.recipients.find((r) => r.sign_in_email.toLowerCase() === wanted);
+  if (own) return own;
+  const groups = new Set(
+    input.guests.filter((g) => g.email.trim().toLowerCase() === wanted).map((g) => g.group_id),
+  );
+  if (groups.size !== 1) return undefined;
+  const [groupId = ""] = groups;
+  return groupReferent(input.recipients, groupId);
+}
+
 /** The administrator a number stands for: one account only, and still an administrator. */
 export function adminForNumber(number: string, phones: Record<string, string>, adminIds: string[]) {
   const wanted = digits(number);

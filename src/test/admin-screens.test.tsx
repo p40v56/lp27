@@ -6,7 +6,7 @@ import { SettingsManager } from "@/components/admin-settings";
 import { ReplyDashboard, dishLines } from "@/components/admin-replies";
 import type { ManagementData } from "@/lib/wedding.functions";
 
-const calls = vi.hoisted(() => ({ prepare: vi.fn(), spotify: vi.fn() }));
+const calls = vi.hoisted(() => ({ prepare: vi.fn(), spotify: vi.fn(), mailImage: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/lib/spotify.functions", () => ({ checkSpotify: calls.spotify }));
 vi.mock("@/lib/admin.functions", () => ({ saveAdminPhone: vi.fn() }));
@@ -14,6 +14,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: {} } }));
 vi.mock("@/lib/wedding.functions", () => ({
   schedulerStatus: async () => ({ key: false, seenAt: null }),
   saveSiteDescription: vi.fn(),
+  saveMailImage: calls.mailImage,
   sendTestCode: vi.fn(),
   prepareMessage: calls.prepare,
   startSend: vi.fn(),
@@ -37,6 +38,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   calls.prepare.mockReset();
   calls.spotify.mockReset();
+  calls.mailImage.mockReset();
 });
 
 const page = (ui: ReactNode) =>
@@ -57,6 +59,7 @@ describe("The settings page", () => {
       "Spotify",
       "Visibilité du plan de table",
       "Description du site",
+      "Illustration des e-mails",
       "Liens des messages",
       "Connexion : code par téléphone",
       "Connexion : mon accès",
@@ -95,7 +98,7 @@ describe("The settings page", () => {
     const act = vi.fn().mockResolvedValue(true);
     page(<SettingsManager data={data()} act={act} busy={false} />);
     const direct = screen.getByRole("checkbox", {
-      name: /Accès direct aussi depuis les adresses et numéros saisis par les invités/,
+      name: /Accès direct aussi depuis les adresses et numéros des invités/,
     });
     // On unless it was switched off.
     expect(direct).toBeChecked();
@@ -107,6 +110,54 @@ describe("The settings page", () => {
     cleanup();
     page(<SettingsManager data={data({ contact_links: false })} act={vi.fn()} busy={false} />);
     expect(screen.getByRole("checkbox", { name: /Accès direct aussi/ })).not.toBeChecked();
+  });
+
+  it("writes short links unless they are switched off, and says what a short code costs", () => {
+    const act = vi.fn().mockResolvedValue(true);
+    page(<SettingsManager data={data()} act={act} busy={false} />);
+    const short = screen.getByRole("checkbox", { name: /Liens courts/ });
+    // On unless it was switched off.
+    expect(short).toBeChecked();
+    expect(short).toHaveAccessibleName(/\/invite\/nom-du-groupe\/xxxx/);
+    expect(short).toHaveAccessibleName(
+      /après 5\s+codes faux en une heure pour un groupe \(30 pour tout le site\)/,
+    );
+    fireEvent.click(short);
+    expect(act).toHaveBeenCalledExactlyOnceWith({
+      kind: "settings",
+      values: { shortLinks: false },
+    });
+    cleanup();
+    page(<SettingsManager data={data({ short_links: false })} act={vi.fn()} busy={false} />);
+    expect(screen.getByRole("checkbox", { name: /Liens courts/ })).not.toBeChecked();
+  });
+
+  it("saves the illustration of the e-mails as soon as it is chosen, and removes it", async () => {
+    const picture = "mail/12345678-aaaa-4bbb-8ccc-1234567890ab";
+    page(
+      <SettingsManager
+        data={data({ mail_image: { path: picture, type: "image/png" } })}
+        act={vi.fn()}
+        busy={false}
+      />,
+    );
+    const panel = within(screen.getByRole("region", { name: "Illustration des e-mails" }));
+    expect(panel.getByAltText("Illustration actuelle des e-mails")).toHaveAttribute(
+      "src",
+      `${window.location.origin}/api/public/mail-image?v=12345678`,
+    );
+    calls.mailImage.mockResolvedValue({ path: "", type: "" });
+    fireEvent.click(panel.getByRole("button", { name: "Retirer l’illustration" }));
+    await vi.waitFor(() =>
+      expect(calls.mailImage).toHaveBeenCalledExactlyOnceWith({ data: { image: "remove" } }),
+    );
+    expect(await panel.findByText(/Illustration retirée/)).toBeInTheDocument();
+    // A file that is not a picture is refused before anything is sent.
+    fireEvent.change(panel.getByLabelText("Choisir l’illustration des e-mails"), {
+      target: { files: [new File(["x"], "liste.pdf", { type: "application/pdf" })] },
+    });
+    expect(await panel.findByText("Choisissez une image JPEG, PNG ou WebP.")).toBeInTheDocument();
+    expect(calls.mailImage).toHaveBeenCalledOnce();
   });
 });
 
@@ -294,7 +345,7 @@ describe("The replies page", () => {
     );
     // Alex and Noa, and the place of the other group; nobody signs in for them in this example.
     expect(dialog.getByRole("status", { name: "Personnes concernées" })).toHaveTextContent(
-      /2 personne\(s\) concernée\(s\) : 0 écrite\(s\) directement, 0 via le destinataire de leur groupe, 2 injoignable\(s\)\. 1 place\(s\) supplémentaire\(s\)/,
+      /2 personne\(s\) concernée\(s\) : 0 écrite\(s\) directement, 0 via le chef de famille de leur groupe, 2 injoignable\(s\)\. 1 place\(s\) supplémentaire\(s\)/,
     );
   });
 });

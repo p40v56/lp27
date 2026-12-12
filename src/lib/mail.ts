@@ -64,11 +64,19 @@ type MailCopy = {
   personalLink: string;
   signIn: string;
   footer: string;
+  /** The small line above the name written large. */
+  kicker: string;
+  /** What stands before the couple's names, under the button. */
+  signOff: string;
+  /** The message that carries a sign-in code. */
+  codeSubject: string;
+  codeBody: string;
+  codeExpires: string;
 };
 
 const copy: Record<WeddingLocale, MailCopy> = {
   fr: {
-    openInvitation: "Ouvrir mon invitation",
+    openInvitation: "Ouvrir l’invitation",
     openSpace: "Ouvrir l’espace invités",
     awaitSelf: "Il nous manque encore votre réponse.",
     awaitSelfAndNames: "Il nous manque encore votre réponse, ainsi que celle de {names}.",
@@ -83,12 +91,17 @@ const copy: Record<WeddingLocale, MailCopy> = {
     forNames: "Ce message s’adresse à {names}.",
     forNoContact:
       "Nous n’avons pas de coordonnées pour leur écrire directement : merci de le leur transmettre.",
-    personalLink: "Ce lien est personnel : merci de ne pas le transférer.",
+    personalLink: "Votre lien est personnel. Merci de ne pas le partager.",
     signIn: "Connectez-vous avec l’adresse e-mail à laquelle ce message vous est envoyé.",
     footer: "Vous recevez ce message parce que vous êtes invité à notre mariage.",
+    kicker: "Invitation au mariage",
+    signOff: "À très bientôt,",
+    codeSubject: "Votre code d’accès",
+    codeBody: "Voici le code qui ouvre votre invitation :",
+    codeExpires: "Ce code expire bientôt. Si vous ne l’avez pas demandé, ignorez ce message.",
   },
   en: {
-    openInvitation: "Open my invitation",
+    openInvitation: "Open the invitation",
     openSpace: "Open the guest space",
     awaitSelf: "We are still missing your reply.",
     awaitSelfAndNames: "We are still missing your reply, and that of {names}.",
@@ -102,12 +115,17 @@ const copy: Record<WeddingLocale, MailCopy> = {
     forSelfAndNames: "This message is for you and for {names}.",
     forNames: "This message is for {names}.",
     forNoContact: "We have no contact details to write to them directly: please pass it on.",
-    personalLink: "This link is personal: please do not forward it.",
+    personalLink: "Your link is personal. Please do not share it.",
     signIn: "Sign in with the e-mail address this message was sent to.",
     footer: "You are receiving this message because you are invited to our wedding.",
+    kicker: "Wedding invitation",
+    signOff: "See you very soon,",
+    codeSubject: "Your access code",
+    codeBody: "Here is the code that opens your invitation:",
+    codeExpires: "This code expires soon. If you did not ask for it, ignore this message.",
   },
   ar: {
-    openInvitation: "افتحوا دعوتي",
+    openInvitation: "افتحوا الدعوة",
     openSpace: "افتحوا مساحة المعازيم",
     awaitSelf: "بعدنا ناطرين جوابكن.",
     awaitSelfAndNames: "بعدنا ناطرين جوابكن، وكمان جواب {names}.",
@@ -123,24 +141,11 @@ const copy: Record<WeddingLocale, MailCopy> = {
     personalLink: "هالرابط شخصي: ما تبعتوه لحدا.",
     signIn: "فوتوا بالإيميل يلّي وصلتكن عليه هالرسالة.",
     footer: "وصلتكن هالرسالة لأنكن معزومين عَ عرسنا.",
-  },
-  "ar-Latn": {
-    openInvitation: "Fta7o da3wti",
-    openSpace: "Fta7o masa7et el ma3azim",
-    awaitSelf: "Ba3dna natrin jwebkon.",
-    awaitSelfAndNames: "Ba3dna natrin jwebkon, w kamen jweb {names}.",
-    awaitReceivedButNames: "Wosolna jwebkon, shukran! Ba3dna natrin jweb {names}.",
-    awaitNames: "Ba3dna natrin jweb {names}.",
-    awaitNamed: "{reader}, {sentence}",
-    awaitNoContact: "Ma 3anna tari2a nektoblon mbeshara.",
-    awaitOnePlace: "W ba3d fi matra7 idafe wa7ad baddo ta2kid.",
-    awaitPlaces: "W ba3d fi {places} matare7 idafiyye badda ta2kid.",
-    forSelfAndNames: "Hal risele elkon w kamen la {names}.",
-    forNames: "Hal risele la {names}.",
-    forNoContact: "Ma 3anna tari2a nektoblon mbeshara: ya ret twasslouwlon yeha.",
-    personalLink: "Hal link shakhsi: ma teb3ato la 7ada.",
-    signIn: "Fouto bel email yalli woslitkon 3le hal risele.",
-    footer: "Woslitkon hal risele la2ankon ma3zoumin 3a 3ersna.",
+    kicker: "دعوة عَ العرس",
+    signOff: "منشوفكن قريباً،",
+    codeSubject: "كود الدخول",
+    codeBody: "هيدا الكود يلّي بيفتح دعوتكن:",
+    codeExpires: "هالكود بيخلص وقتو قريباً. إذا ما طلبتوه، تجاهلوا هالرسالة.",
   },
 };
 
@@ -156,8 +161,9 @@ export function escapeHtml(value: string) {
  * Where a message sends its reader. With a personal link, straight to the page
  * meant, already signed in; without one, to the same page behind the sign-in.
  */
-export function mailLink(page: LinkPage, origin: string, token?: string) {
-  if (token) return `${origin}/lien/${token}${page === "card" ? "" : `#${page}`}`;
+export function mailLink(page: LinkPage, origin: string, path?: string) {
+  // path: what follows the site's address in a personal link ("invite/…/…" or "lien/…").
+  if (path) return `${origin}/${path}${page === "card" ? "" : `#${page}`}`;
   return page === "card" ? `${origin}/` : `${origin}/reponse#${page}`;
 }
 
@@ -327,71 +333,140 @@ export function weddingOf(names: string, locale: WeddingLocale) {
   if (!couple) return "";
   if (locale === "en") return `The wedding of ${couple}`;
   if (locale === "ar") return `عرس ${couple}`;
-  if (locale === "ar-Latn") return `3ers ${couple}`;
   return /^[aeiouyhàâäéèêëîïôöùûüœ]/i.test(couple) ? `Mariage d’${couple}` : `Mariage de ${couple}`;
 }
 
 /**
  * The words the site itself puts around a message, in the reader's language:
- * what the button says, the note under it and the last line. A link that signs
- * in names the page it opens; a link to the card that does not sign in opens
- * the guest space, behind its sign-in.
+ * the small line above the name, what the button says, the words before the
+ * signature, the note under it and the last line. A link that signs in names
+ * the page it opens; a link to the card that does not sign in opens the guest
+ * space, behind its sign-in.
  */
 export function mailFrame(locale: WeddingLocale, page: LinkPage, personal: boolean) {
   const words = copy[locale];
   return {
+    kicker: words.kicker,
     button: page === "card" && !personal ? words.openSpace : linkLabel(page, locale),
+    signOff: words.signOff,
     note: personal ? words.personalLink : words.signIn,
     footer: words.footer,
   };
 }
 
+/** The words of the message that carries a sign-in code. */
+export function codeMailWords(locale: WeddingLocale) {
+  const words = copy[locale];
+  return { subject: words.codeSubject, body: words.codeBody, expires: words.codeExpires };
+}
+
+const ink = "#2f3d30";
+const green = "#2f4a3a";
+const gold = "#b9a678";
+const paper = "#fdfaf2";
+const serif = "Georgia,'Times New Roman',serif";
+const sans = "Arial,Helvetica,sans-serif";
+
+/**
+ * Every message of the site, in one design: a card in two parts. On the
+ * reader's side of reading, the text: a small line, the name of the group
+ * written large, the message, its button, the couple's signature and the note
+ * about the link. On the other side, the illustration in an arch, on green.
+ * Without an illustration the text stands alone. On a narrow screen the two
+ * parts follow each other.
+ */
 export function composeMail(input: {
   kind: MailKind;
   subject: string;
   body: string;
   locale: WeddingLocale;
-  link: string;
+  /** Where the button leads; a message without a link has no button. */
+  link?: string;
   /** The page the button opens: its name is what the button says. */
   page?: LinkPage;
-  /** True when the link signs its reader in: the note under it asks not to forward it. */
+  /** True when the link signs its reader in: the note under it asks not to share it. */
   personal?: boolean;
   /** For a reminder: the sentence that says which replies are still awaited. */
   missing?: string;
-  /** The couple's names, from the settings: the message opens with "Mariage de …". */
+  /** The couple's names, from the settings: they sign the message. */
   coupleNames?: string;
+  /** The name written large: the group the message is for. Without it, "Mariage de …". */
+  title?: string;
+  /** The address of the illustration shown beside the text. */
+  image?: string;
+  /** A sign-in code, written large in place of the button. */
+  code?: string;
 }) {
   const page = input.page ?? readSendKind(input.kind).page;
   const personal = input.personal ?? input.kind === "invitation";
-  const { button, note, footer } = mailFrame(input.locale, page, personal);
+  const { kicker, button, signOff, note, footer } = mailFrame(input.locale, page, personal);
   const rtl = input.locale === "ar";
-  const paragraphs = input.body
+  const couple = (input.coupleNames ?? "").trim();
+  const title = (input.title ?? "").trim() || weddingOf(couple, input.locale);
+  const link = input.code ? "" : (input.link ?? "");
+  const code = input.code
+    ? `<p style="margin:18px 0 20px;font-family:${sans};font-size:30px;font-weight:bold;letter-spacing:6px;color:${ink}" dir="ltr">${escapeHtml(input.code)}</p>`
+    : "";
+  const written = input.body
     .trim()
     .split(/\n{2,}/)
+    .filter(Boolean);
+  // A code stands right under the sentence that announces it, before anything else that is said.
+  const paragraphs = written
     .map(
-      (paragraph) =>
-        `<p style="margin:0 0 16px;line-height:1.6">${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`,
+      (paragraph, index) =>
+        `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#33302a">${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>${index === 0 ? code : ""}`,
     )
     .join("");
   const missing = input.missing
-    ? `<p style="margin:0 0 16px;line-height:1.6;color:#55504a">${escapeHtml(input.missing)}</p>`
+    ? `<p style="margin:0 0 14px;font-size:14px;line-height:1.6;color:#55504a">${escapeHtml(input.missing)}</p>`
     : "";
-  const title = weddingOf(input.coupleNames ?? "", input.locale);
-  const heading = title
-    ? `<p style="margin:0 0 24px;font-family:Georgia,serif;font-size:22px;color:#3d4a3c">${escapeHtml(title)}</p>`
+  const action = link
+    ? `<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:22px auto 20px"><tr><td style="border:1px solid ${gold};padding:3px"><a href="${escapeHtml(link)}" style="display:block;padding:12px 26px;background:${green};color:#ffffff;font-family:${serif};font-size:14px;font-weight:bold;text-decoration:none">${escapeHtml(button)}&nbsp;&nbsp;${rtl ? "←" : "→"}</a></td></tr></table>`
     : "";
-  const html = `<!doctype html><html lang="${input.locale === "ar-Latn" ? "ar" : input.locale}" dir="${rtl ? "rtl" : "ltr"}"><body style="margin:0;padding:24px;background:#f7f3ec;font-family:Arial,Helvetica,sans-serif;font-size:16px;color:#1f1d1a"><div style="max-width:560px;margin:0 auto;padding:32px;background:#fffdf9;border:1px solid #b9a678">${heading}${paragraphs}${missing}<p style="margin:28px 0 12px"><a href="${escapeHtml(input.link)}" style="display:inline-block;padding:14px 26px;background:#3d4a3c;color:#ffffff;text-decoration:none;border-radius:4px">${escapeHtml(button)}</a></p><p style="margin:0 0 24px;font-size:13px;line-height:1.5;color:#6b655d">${escapeHtml(note)}</p><p style="margin:0;padding-top:16px;border-top:1px solid #e6dfd0;font-size:12px;color:#8a837a">${escapeHtml(footer)}</p></div></body></html>`;
-  const text = [
+  const signature = couple
+    ? `<p style="margin:0;font-size:15px;font-style:italic;color:${ink}">${escapeHtml(signOff)}</p><p style="margin:2px 0 0;font-size:15px;color:${ink}">${escapeHtml(couple)}</p>`
+    : "";
+  const small = link ? note : "";
+  const closing = small
+    ? `<p style="margin:22px 0 0;padding-top:14px;border-top:1px solid #d9cba6;font-family:${sans};font-size:11px;line-height:1.5;color:#55504a">${escapeHtml(small)}</p>`
+    : "";
+  const text =
+    `<td class="lp-col" width="${input.image ? "46%" : "100%"}" valign="middle" style="padding:14px;background:${paper}">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #d9cba6"><tr><td align="center" style="padding:28px 22px 22px;text-align:center;font-family:${serif};color:${ink}">` +
+    `<p style="margin:0 0 10px;font-size:11px;letter-spacing:5px;color:${gold}">&mdash;&nbsp;&#9670;&nbsp;&mdash;</p>` +
+    `<p style="margin:0 0 14px;font-family:${sans};font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#6f6a55">${escapeHtml(kicker)}</p>` +
+    (title
+      ? `<p class="lp-title" style="margin:0 0 18px;font-size:38px;line-height:1.08;color:${ink}">${escapeHtml(title)}</p>`
+      : "") +
+    `${paragraphs || code}${missing}${action}${signature}${closing}</td></tr></table></td>`;
+  const art = input.image
+    ? `<td class="lp-col lp-art" width="54%" valign="middle" style="padding:14px;background:${green}">` +
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${gold}"><tr><td align="center" style="padding:28px 18px">` +
+      `<img src="${escapeHtml(input.image)}" alt="" width="290" style="display:block;width:100%;max-width:300px;height:auto;margin:0 auto;border:1px solid #c9b88a;border-radius:300px 300px 0 0">` +
+      `</td></tr></table></td>`
+    : "";
+  const html =
+    `<!doctype html><html lang="${input.locale}" dir="${rtl ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<style>@media (max-width:620px){.lp-col{display:block!important;width:100%!important;box-sizing:border-box!important}.lp-title{font-size:32px!important}}</style></head>` +
+    `<body style="margin:0;padding:0;background:#efe9dd">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#efe9dd"><tr><td align="center" style="padding:24px 12px">` +
+    `<table role="presentation" width="${input.image ? 700 : 420}" cellpadding="0" cellspacing="0" border="0" dir="${rtl ? "rtl" : "ltr"}" style="width:100%;max-width:${input.image ? 700 : 420}px;background:${paper};border-collapse:collapse"><tr>${text}${art}</tr></table>` +
+    `<p style="margin:14px 0 0;font-family:${sans};font-size:11px;line-height:1.5;color:#8a837a">${escapeHtml(footer)}</p>` +
+    `</td></tr></table></body></html>`;
+  const plain = [
+    kicker,
     title,
-    input.body.trim(),
+    ...(input.code ? [written[0] ?? "", input.code, ...written.slice(1)] : [input.body.trim()]),
     input.missing ?? "",
-    `${button} : ${input.link}`,
-    note,
+    link ? `${button} : ${link}` : "",
+    couple ? `${signOff}\n${couple}` : "",
+    small,
     footer,
   ]
     .filter(Boolean)
     .join("\n\n");
-  return { subject: input.subject.trim(), html, text };
+  return { subject: input.subject.trim(), html, text: plain };
 }
 
 /**

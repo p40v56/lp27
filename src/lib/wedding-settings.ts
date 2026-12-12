@@ -62,6 +62,8 @@ export type WeddingSettings = {
    * switched off: such a link gives the group's access to whoever holds that address.
    */
   contactLinks: boolean;
+  /** Personal links in their short form: the group's name and four characters. */
+  shortLinks: boolean;
 };
 
 /** A template name as WhatsApp accepts it: lower-case letters, digits and underscores. */
@@ -74,7 +76,7 @@ export function validTemplateLanguage(value: unknown) {
   return typeof value === "string" && /^[a-z]{2,3}(_[A-Z]{2})?$/.test(value) ? value : "";
 }
 
-const siteLocales: WeddingLocale[] = ["fr", "en", "ar", "ar-Latn"];
+const siteLocales: WeddingLocale[] = ["fr", "en", "ar"];
 
 function templateLanguages(value: unknown): Record<WeddingLocale, string> {
   const source: Record<string, unknown> =
@@ -87,7 +89,6 @@ function templateLanguages(value: unknown): Record<WeddingLocale, string> {
     fr: read("fr", "fr"),
     en: read("en", "en"),
     ar: read("ar", "ar"),
-    "ar-Latn": read("ar-Latn", ""),
   };
 }
 
@@ -143,7 +144,7 @@ function text(value: unknown, max = 300) {
 }
 
 function locale(value: unknown): WeddingLocale {
-  return value === "en" || value === "ar" || value === "ar-Latn" ? value : "fr";
+  return value === "en" || value === "ar" ? value : "fr";
 }
 
 /** Reads the free-form settings row into a complete, typed object. */
@@ -195,6 +196,7 @@ export function readSettings(values: unknown): WeddingSettings {
     adminPhones: phoneBook(source["admin_phones"]),
     adminTwoStep: source["admin_two_step"] !== false,
     contactLinks: source["contact_links"] !== false,
+    shortLinks: source["short_links"] !== false,
   };
 }
 
@@ -233,22 +235,7 @@ export function isWeddingDay(
   return dateInZone(now, settings.weddingTimeZone) === settings.weddingDate;
 }
 
-const lebaneseMonths = [
-  "kanoun el tene",
-  "shbat",
-  "adar",
-  "nisan",
-  "ayyar",
-  "7zayran",
-  "tammouz",
-  "ab",
-  "ayloul",
-  "tishrin el awal",
-  "tishrin el tene",
-  "kanoun el awal",
-];
 
-const lebaneseWeekdays = ["el Ahad", "el Tanein", "el Talata", "el Arbaa", "el Khamis", "el Jemaa", "el Sabt"];
 
 /**
  * Writes a stored YYYY-MM-DD date the way each language reads it.
@@ -258,7 +245,6 @@ export function formatWeddingDate(date: string, language: WeddingLocale, withWee
   if (!validDate(date)) return "";
   const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
   const when = new Date(Date.UTC(year, month - 1, day));
-  if (language === "ar-Latn") return `${withWeekday ? `${lebaneseWeekdays[when.getUTCDay()] ?? ""} ` : ""}${day} ${lebaneseMonths[month - 1] ?? ""} ${year}`;
   const tag = language === "ar" ? "ar-LB" : language === "en" ? "en-GB" : "fr-FR";
   const text = new Intl.DateTimeFormat(tag, {
     ...(withWeekday ? { weekday: "long" as const } : {}),

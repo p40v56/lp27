@@ -20,6 +20,7 @@ const calls = vi.hoisted(() => ({
   request: vi.fn(),
   verify: vi.fn(),
   verifyPhone: vi.fn(),
+  verifyEmail: vi.fn(),
   setSession: vi.fn(),
   signIn: vi.fn(),
   updateUser: vi.fn(),
@@ -35,8 +36,10 @@ vi.mock("@/lib/wedding.functions", () => ({
   schedulerStatus: async () => ({ key: false, seenAt: null }),
   requestGuestCode: calls.request,
   verifyGuestPhoneCode: calls.verifyPhone,
+  verifyGuestEmailCode: calls.verifyEmail,
   sendTestCode: calls.testCode,
   saveSiteDescription: vi.fn(),
+  saveMailImage: vi.fn(),
 }));
 vi.mock("@/lib/admin.functions", () => ({
   saveAdminPhone: calls.savePhone,
@@ -125,9 +128,32 @@ describe("Asking for a sign-in code", () => {
     expect(screen.queryByText(/1016/)).toBeNull();
   });
 
+  it("checks the e-mail code behind the site, which knows whose space the address opens", async () => {
+    calls.request.mockResolvedValue({ status: "sent" });
+    calls.verifyEmail.mockResolvedValue({ access_token: "a", refresh_token: "r" });
+    calls.setSession.mockResolvedValue({ error: null });
+    page(<GuestAccess locale="fr" />);
+    await ask();
+    fireEvent.change(await screen.findByLabelText("Code reçu par e-mail"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Ouvrir mon invitation/ }));
+    await vi.waitFor(() =>
+      expect(calls.setSession).toHaveBeenCalledExactlyOnceWith({
+        access_token: "a",
+        refresh_token: "r",
+      }),
+    );
+    expect(calls.verifyEmail).toHaveBeenCalledExactlyOnceWith({
+      data: { email: "camille@example.com", code: "123456" },
+    });
+    // The browser itself never checks a guest's code: the address may be a guest's own.
+    expect(calls.verify).not.toHaveBeenCalled();
+  });
+
   it("still says when a code is wrong", async () => {
     calls.request.mockResolvedValue({ status: "sent" });
-    calls.verify.mockResolvedValue({ error: { message: "Token has expired or is invalid" } });
+    calls.verifyEmail.mockRejectedValue(new Error("Code incorrect ou expiré."));
     page(<GuestAccess locale="fr" />);
     await ask();
     fireEvent.change(await screen.findByLabelText("Code reçu par e-mail"), {
@@ -170,7 +196,7 @@ describe("Choosing how to sign in to the guest space", () => {
   });
 
   it("names the three choices in every language of the site", () => {
-    for (const locale of ["fr", "en", "ar", "ar-Latn"] as const) {
+    for (const locale of ["fr", "en", "ar"] as const) {
       const words = weddingCopy[locale];
       for (const key of [
         "methods",

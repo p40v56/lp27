@@ -74,7 +74,6 @@ const languages = [
   { value: "fr", label: "Français" },
   { value: "en", label: "English" },
   { value: "ar", label: "لبناني · arabe" },
-  { value: "ar-Latn", label: "Lebanese · latin" },
 ];
 
 function asBase64(file: File) {
@@ -827,11 +826,7 @@ export function TravelManager({ data, act, busy }: Props) {
       </div>
 
       <Panel title="Aperçu" icon={Eye}>
-        <div
-          className="programme-preview"
-          dir={direction}
-          lang={locale === "ar-Latn" ? "ar" : locale}
-        >
+        <div className="programme-preview" dir={direction} lang={locale}>
           <TravelSection
             travel={{
               saved: true,
@@ -1042,11 +1037,7 @@ export function DressCodeManager({ data, act, busy }: Props) {
       </div>
 
       <Panel title="Aperçu" icon={Eye}>
-        <div
-          className="programme-preview"
-          dir={direction}
-          lang={locale === "ar-Latn" ? "ar" : locale}
-        >
+        <div className="programme-preview" dir={direction} lang={locale}>
           <DressCodeSection
             dressCode={{ ...toSave, images: shown }}
             locale={locale}

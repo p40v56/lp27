@@ -4,7 +4,6 @@ const languages = [
   ["fr", "Français"],
   ["en", "English"],
   ["ar", "عربي"],
-  ["ar-Latn", "3arabi"],
 ] as const;
 
 /** The language row shared by the landing page and the private invitation. */
@@ -22,7 +21,7 @@ export function LanguageChoice({
         <button
           key={value}
           type="button"
-          lang={value === "ar-Latn" ? "ar" : value}
+          lang={value}
           className="language-choice"
           aria-pressed={locale === value}
           onClick={() => onChange(value)}

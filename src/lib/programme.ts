@@ -46,7 +46,7 @@ export const momentBodyLimit = 1000;
 export const momentAddressLimit = 300;
 export const programmeImageLimit = 5 * 1024 * 1024;
 
-const locales: WeddingLocale[] = ["fr", "en", "ar", "ar-Latn"];
+const locales: WeddingLocale[] = ["fr", "en", "ar"];
 const idPattern = /^[A-Za-z0-9-]{1,40}$/;
 const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 const artPattern = new RegExp(`^art:(${programmeArt.join("|")})$`);
@@ -70,13 +70,11 @@ export const defaultProgramme: ProgrammeMoment[] = [
       fr: "Un grand OUI",
       en: "A big YES",
       ar: "نعم كبيرة",
-      "ar-Latn": "Na3am kbire",
     },
     body: {
       fr: "Rendez-vous à l’église pour échanger nos vœux.",
       en: "Join us at the church as we exchange our vows.",
       ar: "منلتقى بالكنيسة لنتبادل عهودنا.",
-      "ar-Latn": "Mnelta2a bel knise la netbedal 3ouhoudna.",
     },
     image: "art:church",
     address: "",
@@ -92,12 +90,11 @@ export const defaultProgramme: ProgrammeMoment[] = [
     id: "cocktail",
     date: "",
     time: "18:30",
-    title: { fr: "Cocktail", en: "Cocktail", ar: "كوكتيل", "ar-Latn": "Cocktail" },
+    title: { fr: "Cocktail", en: "Cocktail", ar: "كوكتيل" },
     body: {
       fr: "Levons nos coupes aux jeunes mariés\u00a0!",
       en: "Let’s raise our glasses to the newlyweds!",
       ar: "منرفع كاساتنا للعرسان!",
-      "ar-Latn": "Mnerfa3 kesetna lal 3ersen!",
     },
     image: "art:toast",
     address: "",
@@ -117,13 +114,11 @@ export const defaultProgramme: ProgrammeMoment[] = [
       fr: "Repas assis",
       en: "Seated dinner",
       ar: "عشا عالطاولة",
-      "ar-Latn": "3asha 3al tawle",
     },
     body: {
       fr: "À table pour un dîner tous ensemble.",
       en: "To the table for a dinner all together.",
       ar: "عالطاولة لعشا كلنا سوا.",
-      "ar-Latn": "3al tawle la 3asha kelna sawa.",
     },
     image: "art:chateau",
     address: "",
@@ -143,13 +138,11 @@ export const defaultProgramme: ProgrammeMoment[] = [
       fr: "Tiramisu démonté",
       en: "Deconstructed tiramisu",
       ar: "تيراميسو",
-      "ar-Latn": "Tiramisu",
     },
     body: {
       fr: "Place au cacao pour un dessert préparé sous vos yeux.",
       en: "Make way for the cocoa: a dessert prepared before your eyes.",
       ar: "وقت الكاكاو: حلو بيتحضّر قدام عيونكن.",
-      "ar-Latn": "Wa2t el cacao: 7elo byet7addar eddem 3younkon.",
     },
     image: "art:tiramisu",
     address: "",
@@ -169,13 +162,11 @@ export const defaultProgramme: ProgrammeMoment[] = [
       fr: "Soirée dansante",
       en: "Dance party",
       ar: "سهرة ورقص",
-      "ar-Latn": "Sahra w ra2s",
     },
     body: {
       fr: "On se retrouve sur la piste\u00a0!",
       en: "See you on the dance floor!",
       ar: "منتلاقى عالبيست!",
-      "ar-Latn": "Mnetle2a 3al piste!",
     },
     image: "art:dance",
     address: "",
@@ -292,67 +283,59 @@ export function emptyMoment(id: string): ProgrammeMoment {
 }
 
 /**
- * The short names a wedding programme usually needs, in the four languages of
+ * The short names a wedding programme usually needs, in the three languages of
  * the site. A short name typed in one language is found here by any of its
  * spellings and read in the others; the first spelling of each list is the one
  * written. Wording only: nothing here says anything about this wedding.
  */
 const replyWords: Record<WeddingLocale, string[]>[] = [
-  { fr: ["Église"], en: ["Church"], ar: ["الكنيسة", "كنيسة"], "ar-Latn": ["Knise", "El knise"] },
+  { fr: ["Église"], en: ["Church"], ar: ["الكنيسة", "كنيسة"] },
   {
     fr: ["Cérémonie"],
     en: ["Ceremony"],
     ar: ["المراسم", "مراسم"],
-    "ar-Latn": ["El marasem", "Marasem"],
   },
-  { fr: ["Messe"], en: ["Mass"], ar: ["القداس", "قداس"], "ar-Latn": ["El 2eddes", "2eddes"] },
+  { fr: ["Messe"], en: ["Mass"], ar: ["القداس", "قداس"] },
   {
     fr: ["Mairie"],
     en: ["Town hall"],
     ar: ["البلدية", "بلدية"],
-    "ar-Latn": ["El baladiyye", "Baladiyye"],
   },
-  { fr: ["Cocktail"], en: ["Cocktail"], ar: ["كوكتيل"], "ar-Latn": ["Cocktail"] },
+  { fr: ["Cocktail"], en: ["Cocktail"], ar: ["كوكتيل"] },
   {
     fr: ["Vin d’honneur", "Vin d'honneur"],
     en: ["Drinks reception"],
     ar: ["كوكتيل"],
-    "ar-Latn": ["Cocktail"],
   },
   {
     fr: ["Réception"],
     en: ["Reception"],
     ar: ["الاستقبال", "استقبال"],
-    "ar-Latn": ["El este2bel", "Este2bel"],
   },
-  { fr: ["Repas"], en: ["Meal"], ar: ["الأكل", "أكل"], "ar-Latn": ["El akel", "Akel"] },
+  { fr: ["Repas"], en: ["Meal"], ar: ["الأكل", "أكل"] },
   {
     fr: ["Repas assis"],
     en: ["Seated dinner"],
     ar: ["عشا عالطاولة"],
-    "ar-Latn": ["3asha 3al tawle"],
   },
   {
     fr: ["Dîner", "Diner"],
     en: ["Dinner"],
     ar: ["العشا", "عشا"],
-    "ar-Latn": ["El 3asha", "3asha"],
   },
-  { fr: ["Déjeuner"], en: ["Lunch"], ar: ["الغدا", "غدا"], "ar-Latn": ["El ghada", "Ghada"] },
-  { fr: ["Brunch"], en: ["Brunch"], ar: ["برانش"], "ar-Latn": ["Brunch"] },
-  { fr: ["Dessert"], en: ["Dessert"], ar: ["الحلو", "حلو"], "ar-Latn": ["El 7elo", "7elo"] },
-  { fr: ["Gâteau"], en: ["Cake"], ar: ["الكاتو", "كاتو"], "ar-Latn": ["El gateau", "Gateau"] },
+  { fr: ["Déjeuner"], en: ["Lunch"], ar: ["الغدا", "غدا"] },
+  { fr: ["Brunch"], en: ["Brunch"], ar: ["برانش"] },
+  { fr: ["Dessert"], en: ["Dessert"], ar: ["الحلو", "حلو"] },
+  { fr: ["Gâteau"], en: ["Cake"], ar: ["الكاتو", "كاتو"] },
   {
     fr: ["Soirée", "Fête"],
     en: ["Party", "Evening party"],
     ar: ["السهرة", "سهرة"],
-    "ar-Latn": ["El sahra", "Sahra"],
   },
   {
     fr: ["Soirée dansante"],
     en: ["Dance party", "Dancing"],
     ar: ["سهرة ورقص"],
-    "ar-Latn": ["Sahra w ra2s"],
   },
 ];
 

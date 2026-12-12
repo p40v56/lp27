@@ -173,7 +173,6 @@ const templateLanguages: { locale: WeddingLocale; label: string; example: string
   { locale: "fr", label: "Français", example: "fr" },
   { locale: "en", label: "Anglais", example: "en" },
   { locale: "ar", label: "Arabe", example: "ar" },
-  { locale: "ar-Latn", label: "Libanais latin", example: "" },
 ];
 
 /**

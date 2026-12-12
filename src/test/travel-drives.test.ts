@@ -353,7 +353,6 @@ describe("What is kept and shown of the drives", () => {
   it("writes minutes the way a guest reads them", () => {
     expect(driveText(12, "fr")).toBe("12 min");
     expect(driveText(60, "en")).toBe("1 h 00");
-    expect(driveText(125, "ar-Latn")).toBe("2 h 05");
     expect(driveText(12, "ar")).toBe("12 دقيقة");
     expect(driveText(0, "fr")).toBe("");
   });

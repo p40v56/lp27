@@ -11,11 +11,7 @@ import monogram from "@/assets/monogram.png";
 export function PublicPostcard() {
   const [locale, setLocale] = useState<WeddingLocale>("fr");
   return (
-    <main
-      className="postcard-page"
-      lang={locale === "ar-Latn" ? "ar" : locale}
-      dir={localeDirection(locale)}
-    >
+    <main className="postcard-page" lang={locale} dir={localeDirection(locale)}>
       <img className="postcard-art" src={garden.url} alt="" fetchPriority="high" />
       <div className="stationery-frame" aria-hidden="true" />
       <div className="postcard-centre">

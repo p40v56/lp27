@@ -87,7 +87,7 @@ export const dressImageLimit = 6;
 export const pageTextLimit = 3000;
 export const shortTextLimit = 300;
 
-const locales: WeddingLocale[] = ["fr", "en", "ar", "ar-Latn"];
+const locales: WeddingLocale[] = ["fr", "en", "ar"];
 const idPattern = /^[A-Za-z0-9-]{1,40}$/;
 const filePattern = /^(programme|travel|dresscode|seating)\/[0-9a-f-]{36}$/;
 
@@ -121,26 +121,21 @@ export const defaultDressCode: DressCode = {
     fr: "Tenue de soirée, couleur bienvenue !",
     en: "Evening wear, colour welcome!",
     ar: "تياب سهرة، والألوان أهلا وسهلا فيها!",
-    "ar-Latn": "Tyeb sahra, wel alwen ahla w sahla fiya!",
   },
   note: {
     fr: "Pour toutes les tenues : merci de laisser les motifs fleuris de côté.",
     en: "For every outfit: please leave floral prints aside.",
     ar: "لكل التياب: منتمنّى تتركوا النقشات المورّدة عجنب.",
-    "ar-Latn": "La kel el tyeb: mnetmanna tetreko el na2shet el mwarrade 3a janab.",
   },
   her: {
     fr: "Robe longue de soirée et talons.\n\nEn pantalon : tailleur ou ensemble de soirée avec une veste assortie, courte ou façon tunique.",
     en: "Long evening dress and heels.\n\nIn trousers: a tailored suit or an evening set with a matching jacket, short or tunic-style.",
     ar: "فستان سهرة طويل وكعب.\n\nبالبنطلون: تايور أو طقم سهرة مع جاكيت من نفس القماش، قصيرة أو على شكل تونيك.",
-    "ar-Latn":
-      "Fostan sahra tawil w ka3eb.\n\nBel bantalon: tailleur aw ta2em sahra ma3 jacket men nafs el 2mesh, 2asire aw 3a shakel tunique.",
   },
   him: {
     fr: "Smoking ou costume deux ou trois pièces, avec une chemise et des chaussures de ville.",
     en: "Tuxedo or a two- or three-piece suit, with a shirt and dress shoes.",
     ar: "سموكن أو بدلة قطعتين أو تلاتة، مع قميص وصبّاط كلاسيك.",
-    "ar-Latn": "Smoking aw badle 2et3ten aw tlete, ma3 2amis w sabbat classique.",
   },
   body: {},
   images: ["art:dresscode"],
@@ -378,8 +373,8 @@ export function travelTemplate(): Travel {
     places: [
       {
         id: "eglise",
-        label: { fr: "Cérémonie", en: "Ceremony", ar: "المراسم", "ar-Latn": "El marasem" },
-        name: { fr: "L’église", en: "The church", ar: "الكنيسة", "ar-Latn": "El knise" },
+        label: { fr: "Cérémonie", en: "Ceremony", ar: "المراسم" },
+        name: { fr: "L’église", en: "The church", ar: "الكنيسة" },
         address: "Place de l’Église, 00000 Votre ville",
         schedule: { fr: "Cérémonie à 16h30, portes ouvertes dès 16h" },
         parking: { fr: "Parking gratuit de 40 places à 100 m" },
@@ -388,8 +383,8 @@ export function travelTemplate(): Travel {
       },
       {
         id: "chateau",
-        label: { fr: "Réception", en: "Reception", ar: "الاستقبال", "ar-Latn": "El este2bel" },
-        name: { fr: "Le château", en: "The château", ar: "القصر", "ar-Latn": "El 2aser" },
+        label: { fr: "Réception", en: "Reception", ar: "الاستقبال" },
+        name: { fr: "Le château", en: "The château", ar: "القصر" },
         address: "Allée du Château, 00000 Votre ville",
         schedule: { fr: "Cocktail à 18h30, fin de soirée à 4h" },
         parking: { fr: "Parking surveillé dans le parc" },

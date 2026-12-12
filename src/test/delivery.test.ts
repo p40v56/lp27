@@ -20,6 +20,10 @@ import {
   deliverWhatsApp,
   issuePersonalToken,
   personalToken,
+  shortLinkHolder,
+  writeGuestContact,
+  linkTriesExceeded,
+  noteLinkTry,
   recipientAccount,
   runDueSends,
   type Client,
@@ -32,6 +36,7 @@ import {
 } from "@/lib/notifications";
 import { readSettings, templateLanguageFor } from "@/lib/wedding-settings";
 import { everyone, writeStoredMessage } from "@/lib/message-spec";
+import { linkTries, shortCode } from "@/lib/short-link";
 
 type Row = Record<string, unknown>;
 
@@ -158,6 +163,10 @@ function fakeDb(tables: Record<string, Row[]>) {
         return q;
       },
       single() {
+        one = true;
+        return q;
+      },
+      maybeSingle() {
         one = true;
         return q;
       },
@@ -324,7 +333,7 @@ describe("What a notification says", () => {
   it("picks the template language of the reader, else the site's default", () => {
     const settings = readSettings({
       whatsapp_template: "message_des_maries",
-      whatsapp_languages: { fr: "fr", en: "en_US", ar: "", "ar-Latn": "" },
+      whatsapp_languages: { fr: "fr", en: "en_US", ar: "" },
       default_language: "en",
     });
     expect(settings.whatsappTemplate).toBe("message_des_maries");
@@ -335,7 +344,6 @@ describe("What a notification says", () => {
       fr: "fr",
       en: "en",
       ar: "ar",
-      "ar-Latn": "",
     });
     expect(readSettings({}).whatsappEnabled).toBe(false);
   });
@@ -360,7 +368,9 @@ function connect() {
 function world(extra: Record<string, Row[]> = {}, settings: Row = ready) {
   return {
     wedding_settings: [{ id: true, values: settings }],
-    invitation_groups: [{ id: groupId, preferred_language: "en" }],
+    invitation_groups: [
+      { id: groupId, preferred_language: "en", display_name: "Famille Éloi-Test" },
+    ],
     invitation_recipients: [
       {
         id: "r1",
@@ -1094,7 +1104,7 @@ describe("A message with an audience", () => {
     expect(french?.body).toMatchObject({ to: ["camille@example.com"], subject: "Dress code" });
     expect(String(french?.body["html"])).toContain("le dress code est en ligne.");
     expect(String(french?.body["html"])).toContain("Ce message s’adresse à vous ainsi qu’à Sam.");
-    expect(String(french?.body["html"])).toContain(">Dress code</a>");
+    expect(String(french?.body["html"])).toContain(">Dress code&nbsp;&nbsp;→</a>");
     // No personal link can be made here: the page chosen opens behind the sign-in.
     expect(String(french?.body["html"])).toContain('href="https://site.example/reponse#dresscode"');
     // Noa's address belongs to a group that reads English: English text, nothing added.
@@ -1267,6 +1277,97 @@ describe("The sign-in account behind an invited address", () => {
   });
 });
 
+describe("Contact details an administrator writes for a guest", () => {
+  const guestRow = (tables: Record<string, Row[]>) => tables["wedding_guests"]?.[0] ?? {};
+  const contacts = (tables: Record<string, Row[]>) =>
+    (tables["wedding_contacts"] ?? []).map((c) => [
+      c["channel"],
+      c["destination"],
+      !!c["consent_at"],
+    ]);
+  const blank = { id: "p1", group_id: groupId, email: "", whatsapp: "" };
+
+  it("keeps an address and a number, the number with the word that its owner agreed", async () => {
+    const tables = world({ wedding_contacts: [] });
+    await writeGuestContact(
+      fakeDb(tables),
+      blank,
+      { email: " Camille@Example.com ", whatsapp: "06 12 34 56 78", consent: true },
+      "admin",
+    );
+    expect(guestRow(tables)).toMatchObject({
+      email: "camille@example.com",
+      whatsapp: "+33612345678",
+    });
+    expect(contacts(tables)).toEqual([
+      ["email", "camille@example.com", false],
+      ["whatsapp", "+33612345678", true],
+    ]);
+    expect(tables["wedding_contacts"]?.[1]).toMatchObject({ confirmed_by: "admin" });
+  });
+
+  it("refuses a new number without that word, and writes nothing", async () => {
+    const tables = world({ wedding_contacts: [] });
+    for (const consent of [false, undefined])
+      await expect(
+        writeGuestContact(
+          fakeDb(tables),
+          blank,
+          { email: "camille@example.com", whatsapp: "+33612345678", consent },
+          "admin",
+        ),
+      ).rejects.toThrow("accord de la personne");
+    expect(guestRow(tables)).toMatchObject({ email: "", whatsapp: "" });
+    expect(contacts(tables)).toEqual([]);
+    await expect(
+      writeGuestContact(fakeDb(tables), blank, { whatsapp: "12", consent: true }, "admin"),
+    ).rejects.toThrow("Numéro international invalide.");
+  });
+
+  it("leaves alone what is left out, clears what is emptied, and never unsubscribes back", async () => {
+    const tables = world({
+      wedding_contacts: [
+        {
+          id: "c1",
+          group_id: groupId,
+          channel: "email",
+          destination: "camille@example.com",
+          consent_at: null,
+          opted_out: true,
+        },
+        {
+          id: "c2",
+          group_id: groupId,
+          channel: "whatsapp",
+          destination: "+33612345678",
+          consent_at: null,
+          opted_out: true,
+        },
+      ],
+    });
+    const before = { ...blank, email: "camille@example.com", whatsapp: "+33612345678" };
+    Object.assign(guestRow(tables), before);
+    // Nothing given: nothing touched.
+    await writeGuestContact(fakeDb(tables), before, {}, "admin");
+    // The same number, written again with the agreement: the agreement is recorded, the stop stays.
+    await writeGuestContact(
+      fakeDb(tables),
+      before,
+      { whatsapp: "+33612345678", consent: true },
+      "admin",
+    );
+    expect(tables["wedding_contacts"]).toMatchObject([
+      { id: "c1", opted_out: true },
+      { id: "c2", opted_out: true, confirmed_by: "admin" },
+    ]);
+    expect(tables["wedding_contacts"]?.[1]?.["consent_at"]).toBeTruthy();
+    expect(tables["wedding_contacts"]).toHaveLength(2);
+    // The address is emptied, the number left out.
+    await writeGuestContact(fakeDb(tables), before, { email: "" }, "admin");
+    expect(guestRow(tables)).toMatchObject({ email: "", whatsapp: "+33612345678" });
+  });
+});
+
 describe("A recipient's personal link", () => {
   const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
   const account = () => {
@@ -1331,6 +1432,109 @@ describe("A recipient's personal link", () => {
     expect(await personalToken(db, "r1")).toBe(renewed);
   });
 
+  /** The database with a private storage beside it: the files kept, by their path. */
+  const withStorage = (tables: Record<string, Row[]>, files = new Set<string>()) => {
+    const storage = {
+      from: () => ({
+        list: async (folder: string) => ({
+          data: [...files]
+            .filter((path) => path.startsWith(`${folder}/`))
+            .map((path) => ({ name: path.slice(folder.length + 1) })),
+          error: null,
+        }),
+        upload: async (path: string) => {
+          files.add(path);
+          return { data: { path }, error: null };
+        },
+        remove: async (paths: string[]) => {
+          paths.forEach((path) => files.delete(path));
+          return { data: null, error: null };
+        },
+      }),
+    };
+    return { db: Object.assign(fakeDb(tables), { storage }) as ReturnType<typeof fakeDb>, files };
+  };
+
+  it("is opened by its short form: the group's name and its four characters", async () => {
+    account();
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "cle-du-serveur";
+    const tables = world();
+    const { db, files } = withStorage(tables);
+    // A link that was never handed out opens nothing, whatever its code would be.
+    expect(await shortLinkHolder(db, "famille-eloi-test", "aaaa")).toBeNull();
+    files.clear();
+    const token = await personalToken(db, "r1");
+    const code = shortCode(token);
+    // Nor does the code of a link the database does not hold as this access's current one.
+    const kept = recipient(tables)["token_hash"];
+    recipient(tables)["token_hash"] = "f".repeat(64);
+    expect(await shortLinkHolder(db, "famille-eloi-test", code)).toBeNull();
+    recipient(tables)["token_hash"] = kept;
+    files.clear();
+    const holder = await shortLinkHolder(db, "famille-eloi-test", code);
+    expect(holder).toMatchObject({ id: "r1", user_id: "u1", token_hash: sha256(token) });
+    // The right code leaves no trace; under another group's name it opens nothing and is counted.
+    expect(files.size).toBe(0);
+    expect(await shortLinkHolder(db, "famille-autre", code)).toBeNull();
+    expect([...files].map((path) => path.split("/").slice(0, 3).join("/")).sort()).toEqual([
+      "system/link-tries/all",
+      "system/link-tries/g-famille-autre",
+    ]);
+  });
+
+  it("stops working once the link is renewed, the access revoked, or short links switched off", async () => {
+    account();
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "cle-du-serveur";
+    const tables = world();
+    const { db } = withStorage(tables);
+    const before = shortCode(await personalToken(db, "r1"));
+    const after = shortCode(await issuePersonalToken(db, "r1"));
+    expect(after).not.toBe(before);
+    expect(await shortLinkHolder(db, "famille-eloi-test", before)).toBeNull();
+    expect(await shortLinkHolder(db, "famille-eloi-test", after)).toMatchObject({ id: "r1" });
+    const off = withStorage(world({}, { ...ready, short_links: false }));
+    const code = shortCode(await personalToken(off.db, "r1"));
+    expect(await shortLinkHolder(off.db, "famille-eloi-test", code)).toBeNull();
+    // Switched off, nothing is even counted.
+    expect(off.files.size).toBe(0);
+    recipient(tables)["revoked_at"] = "2026-02-01T00:00:00.000Z";
+    expect(await shortLinkHolder(db, "famille-eloi-test", after)).toBeNull();
+  });
+
+  it("lets a few wrong codes through in an hour, then waits, even for the right one", async () => {
+    account();
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "cle-du-serveur";
+    const tables = world();
+    const { db, files } = withStorage(tables);
+    const code = shortCode(await personalToken(db, "r1"));
+    const wrong = code === "aaaa" ? "bbbb" : "aaaa";
+    const now = 1_800_000_000_000;
+    for (let i = 0; i < linkTries.perGroup; i++)
+      expect(await shortLinkHolder(db, "famille-eloi-test", wrong, now + i)).toBeNull();
+    expect(files.size).toBe(linkTries.perGroup * 2);
+    // The group's tries are used up: the right code waits too, and nothing more is counted.
+    expect(await shortLinkHolder(db, "famille-eloi-test", code, now + 10)).toBeNull();
+    expect(files.size).toBe(linkTries.perGroup * 2);
+    // An hour later the tries are forgotten, and the link opens again.
+    const later = now + linkTries.window + 10;
+    expect(await shortLinkHolder(db, "famille-eloi-test", code, later)).toMatchObject({ id: "r1" });
+    expect(files.size).toBe(0);
+  });
+
+  it("waits for the whole site once wrong codes pile up across groups", async () => {
+    account();
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "cle-du-serveur";
+    const { db } = withStorage(world());
+    const code = shortCode(await personalToken(db, "r1"));
+    const now = 1_800_000_000_000;
+    for (let i = 0; i < linkTries.overall; i++) await noteLinkTry(db, `famille-${i}`, now + i);
+    expect(await linkTriesExceeded(db, "famille-eloi-test", now + 100)).toBe(true);
+    expect(await shortLinkHolder(db, "famille-eloi-test", code, now + 100)).toBeNull();
+    expect(await linkTriesExceeded(db, "famille-eloi-test", now + linkTries.window + 100)).toBe(
+      false,
+    );
+  });
+
   const sendTo = async (settings: Row, kind = "announcement@travel") => {
     account();
     connect();
@@ -1372,24 +1576,50 @@ describe("A recipient's personal link", () => {
 
   it("opens the page of the message, signed in, from every address and number of the group", async () => {
     const { sent, token } = await sendTo(ready);
-    const link = `https://site.example/lien/${token}#travel`;
+    // The link is short: the group's name as an address writes it, and four characters.
+    const link = `https://site.example/invite/famille-eloi-test/${shortCode(token)}#travel`;
+    expect(shortCode(token)).toMatch(/^[a-z2-9]{4}$/);
     // The sign-in address, an address the group gave, and a number the group gave.
     expect(String(sent[0]?.body["html"])).toContain(`href="${link}"`);
-    expect(String(sent[0]?.body["html"])).toContain(">Venir et séjourner</a>");
-    expect(String(sent[0]?.body["html"])).toContain("Ce lien est personnel");
+    expect(String(sent[0]?.body["html"])).toContain(">Venir et séjourner&nbsp;&nbsp;→</a>");
+    expect(String(sent[0]?.body["html"])).toContain("Votre lien est personnel");
     expect(String(sent[1]?.body["html"])).toContain(`href="${link}"`);
     expect(JSON.stringify(sent[2]?.body)).toContain(link);
+    // The long link never appears beside it.
+    expect(JSON.stringify(sent.map((message) => message.body))).not.toContain(token);
+  });
+
+  it("writes the long link when short links are switched off", async () => {
+    const { sent, token } = await sendTo({ ...ready, short_links: false });
+    const link = `https://site.example/lien/${token}#travel`;
+    expect(String(sent[0]?.body["html"])).toContain(`href="${link}"`);
+    expect(JSON.stringify(sent[2]?.body)).toContain(link);
+    expect(JSON.stringify(sent.map((message) => message.body))).not.toContain("/invite/");
+  });
+
+  it("writes the group's name large, and shows the illustration chosen for the e-mails", async () => {
+    const plain = await sendTo(ready);
+    expect(String(plain.sent[0]?.body["html"])).toContain(">Famille Éloi-Test</p>");
+    expect(String(plain.sent[0]?.body["html"])).not.toContain("<img");
+    const picture = "mail/12345678-aaaa-4bbb-8ccc-1234567890ab";
+    const { sent } = await sendTo({ ...ready, mail_image: { path: picture, type: "image/jpeg" } });
+    expect(String(sent[0]?.body["html"])).toContain(
+      '<img src="https://site.example/api/public/mail-image?v=12345678"',
+    );
+    // Where the picture is kept never leaves the site.
+    expect(JSON.stringify(sent.map((message) => message.body))).not.toContain(picture);
   });
 
   it("keeps the sign-in for addresses and numbers the group gave, when the settings say so", async () => {
     const { sent, token } = await sendTo({ ...ready, contact_links: false });
     // The person who signs in still gets their own link.
     expect(String(sent[0]?.body["html"])).toContain(
-      `href="https://site.example/lien/${token}#travel"`,
+      `href="https://site.example/invite/famille-eloi-test/${shortCode(token)}#travel"`,
     );
     for (const message of [sent[1], sent[2]]) {
       expect(JSON.stringify(message?.body)).toContain("https://site.example/reponse#travel");
       expect(JSON.stringify(message?.body)).not.toContain("/lien/");
+      expect(JSON.stringify(message?.body)).not.toContain("/invite/");
     }
     // (Written in the group's language: this address is not a sign-in one.)
     expect(String(sent[1]?.body["html"])).toContain("Sign in with the e-mail address");

@@ -6,7 +6,7 @@ import { kindPage, type LinkPage, type MailKind } from "./mail";
 import { reminderReach, type ReminderInput } from "./reminders";
 import type { WeddingLocale } from "./wedding-copy";
 
-export const messageLocales = ["fr", "en", "ar", "ar-Latn"] as const satisfies WeddingLocale[];
+export const messageLocales = ["fr", "en", "ar"] as const satisfies WeddingLocale[];
 const isLocale = (value: unknown): value is WeddingLocale =>
   typeof value === "string" && (messageLocales as readonly string[]).includes(value);
 
@@ -63,7 +63,13 @@ export function textFor(
 ): MessageText {
   const order = [locale, fallback, ...messageLocales];
   const body = order.map((l) => texts[l]).find(written);
-  const subject = order.map((l) => texts[l]?.subject.trim()).find(Boolean) ?? "";
+  // A subject is borrowed only from a language that is really written.
+  const subject =
+    order
+      .map((l) => texts[l])
+      .filter(written)
+      .map((text) => text?.subject.trim())
+      .find(Boolean) ?? "";
   return { subject: body?.subject.trim() || subject, body: body?.body.trim() ?? "" };
 }
 
@@ -323,7 +329,6 @@ const languageWords: Record<WeddingLocale, string> = {
   fr: "français",
   en: "anglais",
   ar: "arabe",
-  "ar-Latn": "libanais latin",
 };
 export const languageWord = (locale: WeddingLocale) => languageWords[locale];
 

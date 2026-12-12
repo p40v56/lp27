@@ -2,8 +2,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AdminWeddingSuite } from "@/components/admin-wedding-suite";
+import { importColumns } from "@/lib/guest-import";
+import { xlsxFile } from "@/lib/xlsx";
 
 const calls = vi.hoisted(() => ({ manage: vi.fn() }));
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
 const management = vi.hoisted(() => ({
   groups: [
     { id: "g1", display_name: "Famille Exemple", plus_one_slots: 0, preferred_language: "fr" },
@@ -60,9 +70,23 @@ const management = vi.hoisted(() => ({
       preferred_language: "fr",
     },
   ],
-  events: [],
-  eligibility: [],
-  responses: [],
+  events: [
+    { id: "e1", name: { fr: "Cérémonie" }, published: true },
+    { id: "e2", name: { fr: "Dîner" }, published: true },
+    { id: "e3", name: { fr: "Brunch" }, published: false },
+  ],
+  eligibility: [
+    { guest_id: "p1", event_id: "e1" },
+    { guest_id: "p1", event_id: "e2" },
+    { guest_id: "p2", event_id: "e1" },
+    { guest_id: "p2", event_id: "e2" },
+    { guest_id: "p2", event_id: "e3" },
+  ],
+  responses: [
+    { guest_id: "p1", event_id: "e1", attending: true },
+    { guest_id: "p1", event_id: "e2", attending: false },
+    { guest_id: "p2", event_id: "e1", attending: null },
+  ],
   songs: [],
   contacts: [],
   slots: [],
@@ -86,6 +110,7 @@ vi.mock("@/lib/spotify.functions", () => ({ spotifyTrackSearch: vi.fn(), checkSp
 vi.mock("@/lib/wedding.functions", () => ({
   schedulerStatus: async () => ({ key: false, seenAt: null }),
   saveSiteDescription: vi.fn(),
+  saveMailImage: vi.fn(),
   sendTestCode: vi.fn(),
   weddingManagement: () => Promise.resolve(management),
   manageWedding: calls.manage,
@@ -103,6 +128,7 @@ vi.mock("@/lib/wedding.functions", () => ({
   guestInvitation: vi.fn(),
   requestGuestCode: vi.fn(),
   verifyGuestPhoneCode: vi.fn(),
+  verifyGuestEmailCode: vi.fn(),
   updateGuestDetails: vi.fn(),
   saveGuestContact: vi.fn(),
   saveGuestResponse: vi.fn(),
@@ -194,51 +220,57 @@ describe("Finding a group by one of its guests", () => {
   });
 });
 
-describe("Choosing who signs in for a group", () => {
-  it("offers the group's guests, starting with the one who does not sign in yet", async () => {
-    calls.manage.mockResolvedValue({ saved: true });
-    await open();
-    fireEvent.click(screen.getByRole("button", { name: "Destinataire" }));
-    const dialog = within(await screen.findByRole("dialog"));
-    const guest = dialog.getByRole("combobox", { name: "Invité du groupe" });
-    expect([...guest.querySelectorAll("option")].map((o) => o.textContent).filter(Boolean)).toEqual(
-      ["Camille Exemple", "Alex Exemple"],
-    );
-    // Camille signs in already: Alex is proposed, with the address he gave and the access still free.
-    expect(guest).toHaveValue("p2");
-    expect(dialog.getByLabelText("Adresse de connexion")).toHaveValue("alex@example.com");
-    expect(dialog.getByRole("combobox", { name: "Numéro d’accès" })).toHaveValue("2");
-    // No free field for a name: a recipient is one of the guests.
-    expect(dialog.queryByLabelText("Nom")).toBeNull();
-    fireEvent.click(dialog.getByRole("button", { name: "Enregistrer" }));
-    await vi.waitFor(() =>
-      expect(calls.manage).toHaveBeenCalledExactlyOnceWith({
-        data: {
-          kind: "recipient",
-          groupId: "g1",
-          name: "Alex Exemple",
-          email: "alex@example.com",
-          slot: 2,
-          locale: "fr",
-        },
-      }),
-    );
+describe("The head of family of a group", () => {
+  const panel = () => within(screen.getByRole("region", { name: "Chef de famille" }));
+
+  it("names the head of family, and offers to add one only to a group that has none", async () => {
+    const groups = await open();
+    // Camille holds the access of her group: she is its head of family, and no other can be added.
+    expect(panel().getByText("Camille Exemple")).toBeInTheDocument();
+    expect(panel().queryByRole("button", { name: "Chef de famille" })).toBeNull();
+    const guests = within(screen.getByRole("list", { name: "Invités du groupe" }));
+    expect(
+      within(guests.getByText("Camille Exemple").closest("li") as HTMLElement).getByText(
+        "Chef de famille",
+      ),
+    ).toBeInTheDocument();
+    // She has no number yet: said in so many words.
+    expect(panel().getByRole("alert")).toHaveTextContent("Numéro WhatsApp manquant");
+    fireEvent.click(groups.getByRole("button", { name: "Famille Martin" }));
+    expect(panel().getByText(/n’a pas encore de chef de famille/)).toBeInTheDocument();
+    expect(panel().getByRole("button", { name: "Chef de famille" })).toBeInTheDocument();
   });
 
-  it("takes the name and the address of the guest chosen", async () => {
+  it("wants the address and the number of the head of family, with the word that they agreed", async () => {
     calls.manage.mockResolvedValue({ saved: true });
     const groups = await open();
     fireEvent.click(groups.getByRole("button", { name: "Famille Martin" }));
-    fireEvent.click(screen.getByRole("button", { name: "Destinataire" }));
+    fireEvent.click(panel().getByRole("button", { name: "Chef de famille" }));
     const dialog = within(await screen.findByRole("dialog"));
     const guest = dialog.getByRole("combobox", { name: "Invité du groupe" });
+    expect([...guest.querySelectorAll("option")].map((o) => o.textContent).filter(Boolean)).toEqual(
+      ["Élodie Martin", "Noé Martin"],
+    );
+    // No free field for a name: the head of family is one of the guests. The first one is offered.
+    expect(dialog.queryByLabelText("Nom")).toBeNull();
     expect(guest).toHaveValue("p3");
     fireEvent.change(guest, { target: { value: "p4" } });
-    // Noé gave no address: the one typed stays, and is required.
-    fireEvent.change(dialog.getByLabelText("Adresse de connexion"), {
+    expect(dialog.getByLabelText("Adresse e-mail")).toBeRequired();
+    expect(dialog.getByLabelText("Numéro WhatsApp")).toBeRequired();
+    // One head of family for a group: no access number to choose any more.
+    expect(dialog.queryByRole("combobox", { name: "Numéro d’accès" })).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Adresse e-mail"), {
       target: { value: "noe@example.com" },
     });
-    fireEvent.click(dialog.getByRole("button", { name: "Enregistrer" }));
+    fireEvent.change(dialog.getByLabelText("Numéro WhatsApp"), {
+      target: { value: "+33612345678" },
+    });
+    // A number is only written with its owner's agreement.
+    const save = dialog.getByRole("button", { name: "Enregistrer" });
+    expect(save).toBeDisabled();
+    fireEvent.click(dialog.getByRole("checkbox", { name: /a accepté de recevoir les messages/ }));
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
     await vi.waitFor(() =>
       expect(calls.manage).toHaveBeenCalledExactlyOnceWith({
         data: {
@@ -246,6 +278,8 @@ describe("Choosing who signs in for a group", () => {
           groupId: "g2",
           name: "Noé Martin",
           email: "noe@example.com",
+          whatsapp: "+33612345678",
+          consent: true,
           slot: 1,
           locale: "en",
         },
@@ -253,15 +287,11 @@ describe("Choosing who signs in for a group", () => {
     );
   });
 
-  it("keeps a recipient recorded under another name until a guest is chosen", async () => {
+  it("keeps an access recorded under another name until a guest is chosen", async () => {
     calls.manage.mockResolvedValue({ saved: true });
     const groups = await open();
     fireEvent.click(groups.getByRole("button", { name: "Lou Seul" }));
-    fireEvent.click(
-      within(screen.getByRole("region", { name: "Destinataires d’accès" })).getByRole("button", {
-        name: "Modifier",
-      }),
-    );
+    fireEvent.click(panel().getByRole("button", { name: "Modifier" }));
     const dialog = within(await screen.findByRole("dialog"));
     const guest = dialog.getByRole("combobox", { name: "Invité du groupe" });
     expect(guest).toHaveValue("__current");
@@ -269,6 +299,10 @@ describe("Choosing who signs in for a group", () => {
     fireEvent.change(guest, { target: { value: "p5" } });
     // Once a guest is chosen, the old name is no longer offered; the address already recorded stays.
     expect(guest).not.toHaveTextContent("Louise");
+    fireEvent.change(dialog.getByLabelText("Numéro WhatsApp"), {
+      target: { value: "+33611223344" },
+    });
+    fireEvent.click(dialog.getByRole("checkbox", { name: /a accepté de recevoir les messages/ }));
     fireEvent.click(dialog.getByRole("button", { name: "Enregistrer" }));
     await vi.waitFor(() =>
       expect(calls.manage).toHaveBeenCalledExactlyOnceWith({
@@ -277,11 +311,175 @@ describe("Choosing who signs in for a group", () => {
           groupId: "g3",
           name: "Lou Seul",
           email: "louise@example.com",
+          whatsapp: "+33611223344",
+          consent: true,
           slot: 2,
           locale: "fr",
           id: "r2",
         },
       }),
     );
+  });
+});
+
+describe("The guests of a group", () => {
+  const row = (name: string) =>
+    within(
+      within(screen.getByRole("list", { name: "Invités du groupe" }))
+        .getByText(name)
+        .closest("li") as HTMLElement,
+    );
+
+  it("shows each guest's reply to each moment that asks for one, or that it is awaited", async () => {
+    await open();
+    const replies = (name: string) =>
+      within(screen.getByRole("list", { name: `Réponses de ${name}` }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent);
+    expect(replies("Camille Exemple")).toEqual(["CérémoniePrésent", "DînerAbsent"]);
+    // No reply, or a reply left open: awaited. The brunch asks for no reply: it is not listed.
+    expect(replies("Alex Exemple")).toEqual(["CérémonieEn attente", "DînerEn attente"]);
+    expect(
+      within(screen.getByRole("region", { name: "Famille Exemple" })).getByText(
+        /2 réponse\(s\) reçue\(s\) sur 4/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says whose messages go to the head of family", async () => {
+    const groups = await open();
+    fireEvent.click(groups.getByRole("button", { name: "Famille Martin" }));
+    expect(
+      row("Noé Martin").getByText("Sans coordonnées : ses messages vont au chef de famille"),
+    ).toBeInTheDocument();
+  });
+
+  it("lets a guest's address and number be written, the number only with their agreement", async () => {
+    calls.manage.mockResolvedValue({ saved: true });
+    await open();
+    fireEvent.click(row("Alex Exemple").getByRole("button", { name: "Modifier" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByLabelText("Adresse e-mail (facultatif)")).toHaveValue("alex@example.com");
+    const number = dialog.getByLabelText("Numéro WhatsApp (facultatif)");
+    expect(number).not.toBeRequired();
+    // Nothing new to agree to as long as no number is written.
+    expect(dialog.queryByRole("checkbox", { name: /a accepté/ })).toBeNull();
+    fireEvent.change(number, { target: { value: "+33612345678" } });
+    const save = dialog.getByRole("button", { name: "Enregistrer" });
+    expect(save).toBeDisabled();
+    fireEvent.click(dialog.getByRole("checkbox", { name: /a accepté de recevoir les messages/ }));
+    fireEvent.click(save);
+    await vi.waitFor(() =>
+      expect(calls.manage).toHaveBeenCalledExactlyOnceWith({
+        data: {
+          kind: "guest",
+          groupId: "g1",
+          name: "Alex Exemple",
+          events: ["e1", "e2", "e3"],
+          email: "alex@example.com",
+          whatsapp: "+33612345678",
+          consent: true,
+          id: "p2",
+        },
+      }),
+    );
+  });
+});
+
+describe("Importing the guest list from a file", () => {
+  // The file as a browser hands it over: its name, and its bytes.
+  const workbook = (rows: (string | number)[][]) => {
+    const bytes = xlsxFile([{ name: "Invités", headers: [...importColumns], rows }]);
+    return { name: "invites.xlsx", arrayBuffer: async () => bytes.buffer } as unknown as File;
+  };
+  const choose = (file: File) =>
+    fireEvent.change(screen.getByLabelText("Fichier des invités"), { target: { files: [file] } });
+
+  it("reads an Excel workbook, shows what it would do, and applies it once confirmed", async () => {
+    calls.manage.mockImplementation(async ({ data }: { data: { kind: string } }) =>
+      data.kind === "group" ? { saved: true, id: "g9" } : { saved: true },
+    );
+    await open();
+    choose(
+      workbook([
+        ["Famille Neuve", "oui", "Yan Neuve", "EN", "yan@example.com", 33612345678],
+        ["Famille Neuve", "", "Zoé Neuve", "", "", ""],
+        ["Famille Exemple", "", "Alex Exemple", "", "", "+33698765432"],
+      ]),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      within(dialog.getByRole("list", { name: "Lignes du fichier" }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "Famille Neuve (nouveau groupe) · Yan Neuve · Nouvel invité · Chef de familleyan@example.com · +33612345678",
+      "Famille Neuve (nouveau groupe) · Zoé Neuve · Nouvel invité",
+      "Famille Exemple · Alex Exemple · Mise à jour+33698765432",
+    ]);
+    // Numbers are in the file: nothing is imported without the word that their owners agreed.
+    const confirm = dialog.getByRole("button", { name: "Confirmer l’import" });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(dialog.getByRole("checkbox", { name: /ont accepté de recevoir les messages/ }));
+    fireEvent.click(confirm);
+    await vi.waitFor(() => expect(calls.manage).toHaveBeenCalledTimes(5));
+    expect(calls.manage.mock.calls.map(([call]) => call.data)).toEqual([
+      { kind: "group", name: "Famille Neuve", locale: "en", slots: 0 },
+      {
+        kind: "guest",
+        groupId: "g9",
+        name: "Yan Neuve",
+        events: ["e1", "e2", "e3"],
+        email: "yan@example.com",
+        whatsapp: "+33612345678",
+        consent: true,
+      },
+      {
+        kind: "recipient",
+        groupId: "g9",
+        name: "Yan Neuve",
+        email: "yan@example.com",
+        whatsapp: "+33612345678",
+        consent: true,
+        slot: 1,
+        locale: "en",
+      },
+      { kind: "guest", groupId: "g9", name: "Zoé Neuve", events: ["e1", "e2", "e3"] },
+      // A guest already in the group is updated: the events chosen stay, the address on file too.
+      {
+        kind: "guest",
+        groupId: "g1",
+        name: "Alex Exemple",
+        events: ["e1", "e2", "e3"],
+        id: "p2",
+        whatsapp: "+33698765432",
+        consent: true,
+      },
+    ]);
+    expect(await screen.findByText(/Import terminé/)).toBeInTheDocument();
+  });
+
+  it("imports nothing while a group has no head of family", async () => {
+    await open();
+    choose(
+      workbook([
+        ["Famille Neuve", "", "Yan Neuve", "", "", ""],
+        ["Famille Neuve", "", "Zoé Neuve", "", "", ""],
+      ]),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Aucun chef de famille indiqué pour ce groupe")).toBeInTheDocument();
+    expect(dialog.getByRole("alert")).toHaveTextContent("1 ligne(s) à corriger");
+    expect(dialog.getByRole("button", { name: "Confirmer l’import" })).toBeDisabled();
+    expect(calls.manage).not.toHaveBeenCalled();
+  });
+
+  it("says when a file is not a guest list", async () => {
+    await open();
+    choose({ name: "liste.csv", text: async () => "Prénom;Ville\nYan;Paris" } as unknown as File);
+    expect(
+      await screen.findByText("Colonnes « Groupe » et « Nom » introuvables sur la première ligne."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

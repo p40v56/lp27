@@ -342,8 +342,8 @@ export function ReplyDashboard({
           <DialogTitle>Relance des réponses</DialogTitle>
           <DialogDescription>
             Personnes dont la réponse manque, dans les groupes affichés. Chacune est écrite
-            directement si elle a donné une adresse ou un numéro ; sinon le premier destinataire de
-            son groupe est prévenu. Vérifiez les destinataires et le message avant d’envoyer.
+            directement si elle a donné une adresse ou un numéro ; sinon le chef de famille de son
+            groupe est prévenu. Vérifiez les destinataires et le message avant d’envoyer.
           </DialogDescription>
           {chasing && (
             <MessageManager
@@ -367,7 +367,7 @@ const recordLabels: Record<string, string> = {
   wedding_plus_ones: "Place supplémentaire",
   wedding_guests: "Invité",
   invitation_groups: "Groupe",
-  invitation_recipients: "Destinataire",
+  invitation_recipients: "Chef de famille",
   wedding_events: "Événement",
   wedding_settings: "Réglages",
   wedding_sections: "Autres pages",
@@ -442,7 +442,7 @@ export function AuditLog({ data }: { data: ManagementData }) {
   const who = (id: string | null) => {
     if (!id) return "Système";
     const recipient = data.recipients.find((r) => r.user_id === id);
-    return recipient ? `${recipient.name} (destinataire)` : "Administrateur";
+    return recipient ? `Accès de ${recipient.name} (chef de famille)` : "Administrateur";
   };
   const about = (entry: ManagementData["audit"][number]) => {
     const value = entry.new_value ?? entry.old_value;

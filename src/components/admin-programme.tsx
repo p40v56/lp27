@@ -57,7 +57,6 @@ const languages = [
   { value: "fr", label: "Français" },
   { value: "en", label: "English" },
   { value: "ar", label: "لبناني · arabe" },
-  { value: "ar-Latn", label: "Lebanese · latin" },
 ];
 
 function asBase64(file: File) {
@@ -510,11 +509,7 @@ export function ProgrammeManager({
         icon={Eye}
         note="L’aperçu suit la langue choisie pour le texte et montre les modifications en cours."
       >
-        <div
-          className="programme-preview"
-          dir={direction}
-          lang={locale === "ar-Latn" ? "ar" : locale}
-        >
+        <div className="programme-preview" dir={direction} lang={locale}>
           {ordered.some((m) => m.published) ? (
             <ProgrammeTimeline
               moments={ordered

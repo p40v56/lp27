@@ -61,6 +61,7 @@ vi.mock("@/lib/admin.functions", () => ({
 vi.mock("@/lib/wedding.functions", () => ({
   schedulerStatus: async () => ({ key: false, seenAt: null }),
   saveSiteDescription: vi.fn(),
+  saveMailImage: vi.fn(),
   sendTestCode: vi.fn(),
   weddingManagement: () => Promise.resolve(management),
   manageWedding: vi.fn(),
@@ -78,6 +79,7 @@ vi.mock("@/lib/wedding.functions", () => ({
   guestInvitation: vi.fn(),
   requestGuestCode: vi.fn(),
   verifyGuestPhoneCode: vi.fn(),
+  verifyGuestEmailCode: vi.fn(),
   updateGuestDetails: vi.fn(),
   saveGuestContact: vi.fn(),
   saveGuestResponse: vi.fn(),

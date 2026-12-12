@@ -6,20 +6,21 @@ import { isSpotifyImageUrl, isSpotifyTrackId } from './spotify-search';
 import { isWeddingDay, mealCountLimit, mealNameLimit, readSettings, templateLanguageFor, validDate, validTemplateLanguage, validTemplateName, validTimeZone, zonedTimeToInstant } from './wedding-settings';
 import { isProgrammeFile, momentAddressLimit, momentBodyLimit, momentTitleLimit, programmeImageLimit, programmeLimit, readProgramme, replyLabel, replyNameLimit, sortProgramme, validEventId, validMomentId, validMomentImage, validMomentTime } from './programme';
 import { plainText } from './rich-text';
-import { composeMail, linkPages, mailLink, siteOrigin } from './mail';
+import { codeMailWords, composeMail, linkPages, mailLink, siteOrigin } from './mail';
 import { cardColors, cardFonts, cardLimits, readInvitationDesign, savedInvitationDesign } from './invitation-design';
-import { allRows, audiencePlan, readJobRun, checked, codeSession, deliverEmail, deliveryNote, networkErrorCode, deliverWhatsApp, emailBlock, issuePersonalToken, processSend, recipientAccount, required, senderLine, sendingStatus, whatsappBlock, whatsappConnected, type Client } from './sending';
-import { codeTooSoon, phoneCodeBlock, phoneNumber, recipientForNumber } from './sign-in';
+import { allRows, audiencePlan, readJobRun, checked, codeSession, deliverEmail, deliveryNote, networkErrorCode, deliverWhatsApp, emailBlock, issuePersonalToken, linkFingerprint, processSend, recipientAccount, required, senderLine, sendingStatus, shortLinkHolder, writeGuestContact, whatsappBlock, whatsappConnected, type Client } from './sending';
+import { codeTooSoon, phoneCodeBlock, phoneNumber, recipientForEmail, recipientForNumber } from './sign-in';
+import { groupSlugPattern, linkPath, shortCodePattern } from './short-link';
 import { dressImageLimit, driveDestination, driveMinutesLimit, drivesCredited, isSiteFile, pageTextLimit, placeLimit, readDressCode, readDrives, readTravel, shortTextLimit, stayDrive, stayLimit, validDressImage, validPageId, validStanding, validTravelImage, validWebsite } from './site-pages';
 import { fillDrives } from './travel-drives';
-import { readSiteDescription, siteDescriptionLimit, siteImageTypes, sitePages, siteTitleLimit } from './site-description';
+import { mailImageUrl, readMailImage, readSiteDescription, siteDescriptionLimit, siteImageTypes, sitePages, siteTitleLimit } from './site-description';
 import { forgetSiteInfo } from './site.functions';
 import { composedRow, messageLocales, replyFilters, textFor, type MessageTexts } from './message-spec';
 import { invitationInput, recipientIdentityChanged } from './invitation-input';
 import { bothContacts, guestContactInput } from './guest-contact-input';
 import type { Database } from '@/integrations/supabase/types';
 
-const locales = z.enum(['fr','en','ar','ar-Latn']);
+const locales = z.enum(['fr','en','ar']);
 const uuid = z.string().uuid();
 async function assertAdmin(client: Client) {
   const { data, error }=await client.rpc('wedding_is_admin');
@@ -220,12 +221,18 @@ export const createGuestInvitation = createServerFn({method:'POST'}).middleware(
  .inputValidator((input:unknown)=>invitationInput.parse(input))
  .handler(async({data,context})=>{
    await assertAdmin(context.supabase);
+   // Refused before anything is created: a head of family has a number the site can write to.
+   const whatsapp=normalizeContact('whatsapp',data.whatsapp);
    const result=checked(await context.supabase.rpc('wedding_create_invitation',{
      // Generated RPC types omit SQL nullability; null means create a new group.
      p_group:data.groupId as string,p_group_name:data.groupName,p_name:data.name,p_email:data.email,
      p_language:data.locale,p_companions:data.companions,p_events:data.events,p_slots:data.slots,
    }));
-   return z.object({groupId:uuid,recipientId:uuid}).parse(result);
+   const created=z.object({groupId:uuid,recipientId:uuid}).parse(result);
+   const members=checked(await context.supabase.from('wedding_guests').select('*').eq('group_id',created.groupId)) ?? [];
+   const self=members.find(g=>!g.is_plus_one&&sameName(g.name,data.name));
+   if(self) await writeGuestContact(context.supabase,self,{email:data.email,whatsapp,consent:true},context.userId);
+   return created;
  });
 const textMap=z.partialRecord(locales,z.string().max(20000));
 // The blocks of the invitation card, as the design editor sends them.
@@ -238,11 +245,14 @@ const shortMap=z.partialRecord(locales,z.string().max(shortTextLimit)), richMap=
 // What a moment that asks for a reply is called in each language: read the same way when the
 // programme is saved and when a guest opens the reply, so a translation never waits for a new save.
 const replyEventName=(moment:Parameters<typeof replyLabel>[0])=>Object.fromEntries(Object.entries(replyLabel(moment)).map(([locale,text])=>[locale,plainText(text??'')]));
-const settingKeys={coupleNames:'couple_names',weddingDate:'wedding_date',weddingVenue:'wedding_venue',weddingTimeZone:'wedding_time_zone',rsvpDeadline:'rsvp_deadline',songCutoff:'song_cutoff',mealOptions:'meal_options',songRequired:'song_required',rsvpOpen:'rsvp_enabled',seatingPublished:'seating_published',seatingDate:'seating_date',weddingDayMode:'wedding_day_mode',defaultLanguage:'default_language',senderEmail:'sender_email',senderName:'sender_name',sendingEnabled:'sending_enabled',accessEmailEnabled:'access_email_enabled',whatsappTemplate:'whatsapp_template',whatsappLanguages:'whatsapp_languages',whatsappEnabled:'whatsapp_enabled',adminTwoStep:'admin_two_step',contactLinks:'contact_links',codeTemplate:'whatsapp_code_template',phoneCodes:'phone_codes_enabled'} as const;
+const settingKeys={coupleNames:'couple_names',weddingDate:'wedding_date',weddingVenue:'wedding_venue',weddingTimeZone:'wedding_time_zone',rsvpDeadline:'rsvp_deadline',songCutoff:'song_cutoff',mealOptions:'meal_options',songRequired:'song_required',rsvpOpen:'rsvp_enabled',seatingPublished:'seating_published',seatingDate:'seating_date',weddingDayMode:'wedding_day_mode',defaultLanguage:'default_language',senderEmail:'sender_email',senderName:'sender_name',sendingEnabled:'sending_enabled',accessEmailEnabled:'access_email_enabled',whatsappTemplate:'whatsapp_template',whatsappLanguages:'whatsapp_languages',whatsappEnabled:'whatsapp_enabled',adminTwoStep:'admin_two_step',contactLinks:'contact_links',shortLinks:'short_links',codeTemplate:'whatsapp_code_template',phoneCodes:'phone_codes_enabled'} as const;
+// What an administrator may write for a guest: an address, a number, and their word that the number's owner agreed
+// to be written to on WhatsApp. A field left out is left as it is; an empty one is cleared.
+const contactFields={email:z.string().trim().max(254).optional(),whatsapp:z.string().trim().max(40).optional(),consent:z.boolean().optional()};
 const manageSchema = z.discriminatedUnion('kind',[
     z.object({kind:z.literal('group'),id:uuid.optional(),name:z.string().trim().min(1).max(200),locale:locales,slots:z.number().int().min(0).max(10)}),
-    z.object({kind:z.literal('guest'),id:uuid.optional(),groupId:uuid,name:z.string().trim().min(1).max(200),events:z.array(uuid)}),
-    z.object({kind:z.literal('recipient'),id:uuid.optional(),groupId:uuid,name:z.string().trim().min(1).max(200),email:z.string().email(),slot:z.number().int().min(1).max(2),locale:locales}),
+    z.object({kind:z.literal('guest'),id:uuid.optional(),groupId:uuid,name:z.string().trim().min(1).max(200),events:z.array(uuid),...contactFields}),
+    z.object({kind:z.literal('recipient'),id:uuid.optional(),groupId:uuid,name:z.string().trim().min(1).max(200),email:z.string().email(),slot:z.number().int().min(1).max(2),locale:locales,whatsapp:contactFields.whatsapp,consent:contactFields.consent}),
     z.object({kind:z.literal('revoke'),id:uuid}),
     z.object({kind:z.literal('deleteGroup'),id:uuid}),
     z.object({kind:z.literal('section'),id:uuid,title:textMap,body:textMap,published:z.boolean()}),
@@ -255,7 +265,7 @@ const manageSchema = z.discriminatedUnion('kind',[
     z.object({kind:z.literal('photo'),id:uuid,state:z.enum(['approved','rejected','awaiting'])}),
     z.object({kind:z.literal('publishEvent'),id:uuid,published:z.boolean()}),
     // Only the keys present are changed; every other setting is left as it is.
-    z.object({kind:z.literal('settings'),values:z.object({coupleNames:z.string().trim().max(120),weddingDate:dateOrEmpty,weddingVenue:z.string().trim().max(300),weddingTimeZone:z.string().max(80).refine(v=>!!validTimeZone(v),'Fuseau horaire invalide.'),rsvpDeadline:dateOrEmpty,songCutoff:z.string().max(40).regex(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2}))?$/),mealOptions:z.array(z.string().trim().min(1).max(mealNameLimit)).max(mealCountLimit),songRequired:z.boolean(),rsvpOpen:z.boolean(),seatingPublished:z.boolean(),seatingDate:z.string().max(100),weddingDayMode:z.enum(['auto','on','off']),defaultLanguage:locales,senderEmail:z.string().trim().toLowerCase().max(200).refine(v=>v===''||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),'Adresse d’expédition invalide.'),senderName:z.string().trim().max(80).regex(/^[^<>"\r\n]*$/,'Le nom d’expéditeur ne peut pas contenir < > ou des guillemets.'),sendingEnabled:z.boolean(),accessEmailEnabled:z.boolean(),whatsappTemplate:z.string().trim().max(512).refine(v=>v===''||!!validTemplateName(v),'Le nom du modèle ne contient que des minuscules, des chiffres et des tirets bas.'),whatsappLanguages:z.record(locales,z.string().trim().max(10).refine(v=>v===''||!!validTemplateLanguage(v),'Code de langue invalide (exemples : fr, en_US, ar).')),whatsappEnabled:z.boolean(),adminTwoStep:z.boolean(),contactLinks:z.boolean(),codeTemplate:z.string().trim().max(512).refine(v=>v===''||!!validTemplateName(v),'Le nom du modèle ne contient que des minuscules, des chiffres et des tirets bas.'),phoneCodes:z.boolean()}).partial()}),
+    z.object({kind:z.literal('settings'),values:z.object({coupleNames:z.string().trim().max(120),weddingDate:dateOrEmpty,weddingVenue:z.string().trim().max(300),weddingTimeZone:z.string().max(80).refine(v=>!!validTimeZone(v),'Fuseau horaire invalide.'),rsvpDeadline:dateOrEmpty,songCutoff:z.string().max(40).regex(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2}))?$/),mealOptions:z.array(z.string().trim().min(1).max(mealNameLimit)).max(mealCountLimit),songRequired:z.boolean(),rsvpOpen:z.boolean(),seatingPublished:z.boolean(),seatingDate:z.string().max(100),weddingDayMode:z.enum(['auto','on','off']),defaultLanguage:locales,senderEmail:z.string().trim().toLowerCase().max(200).refine(v=>v===''||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),'Adresse d’expédition invalide.'),senderName:z.string().trim().max(80).regex(/^[^<>"\r\n]*$/,'Le nom d’expéditeur ne peut pas contenir < > ou des guillemets.'),sendingEnabled:z.boolean(),accessEmailEnabled:z.boolean(),whatsappTemplate:z.string().trim().max(512).refine(v=>v===''||!!validTemplateName(v),'Le nom du modèle ne contient que des minuscules, des chiffres et des tirets bas.'),whatsappLanguages:z.record(locales,z.string().trim().max(10).refine(v=>v===''||!!validTemplateLanguage(v),'Code de langue invalide (exemples : fr, en_US, ar).')),whatsappEnabled:z.boolean(),adminTwoStep:z.boolean(),contactLinks:z.boolean(),shortLinks:z.boolean(),codeTemplate:z.string().trim().max(512).refine(v=>v===''||!!validTemplateName(v),'Le nom du modèle ne contient que des minuscules, des chiffres et des tirets bas.'),phoneCodes:z.boolean()}).partial()}),
     z.object({kind:z.literal('event'),id:uuid.optional(),name:textMap,venue:textMap,startsLocal:z.string().max(16),timeZone:z.string().min(1).max(80),published:z.boolean()}),
     z.object({kind:z.literal('deleteGuest'),id:uuid}),
     // "Travel and stay": the places of the day and where to sleep. Saved whole, every field optional.
@@ -271,6 +281,7 @@ const manageSchema = z.discriminatedUnion('kind',[
     z.object({kind:z.literal('programme'),moments:z.array(z.object({id:z.string().refine(validMomentId,'Identifiant invalide.'),date:dateOrEmpty,time:z.string().refine(validMomentTime,'Heure invalide.'),title:z.partialRecord(locales,z.string().max(momentTitleLimit)),body:z.partialRecord(locales,z.string().max(momentBodyLimit)),image:z.string().max(60).refine(validMomentImage,'Image invalide.'),address:z.string().trim().max(momentAddressLimit),published:z.boolean(),rsvp:z.boolean(),replyName:z.partialRecord(locales,z.string().max(replyNameLimit)).default({}),meal:z.boolean(),dance:z.boolean(),calendar:z.boolean(),eventId:z.string().refine(validEventId,'Événement invalide.')})).max(programmeLimit)}),
   ]);
 export type ManageInput = z.infer<typeof manageSchema>;
+const sameName=(a:string,b:string)=>a.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase()===b.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
 export const manageWedding = createServerFn({method:'POST'}).middleware([requireSupabaseAuth])
   .inputValidator((input:unknown)=>manageSchema.parse(input))
   .handler(async({data,context})=>{
@@ -299,13 +310,22 @@ export const manageWedding = createServerFn({method:'POST'}).middleware([require
       const existing=checked(await c.from('event_eligibility').select('*').eq('guest_id',guest.id)) ?? [];
       for(const e of existing) if(!data.events.includes(e.event_id)) checked(await c.from('event_eligibility').delete().eq('guest_id',guest.id).eq('event_id',e.event_id));
       for(const eventId of data.events) if(!existing.some(e=>e.event_id===eventId)) checked(await c.from('event_eligibility').insert({guest_id:guest.id,event_id:eventId}));
+      await writeGuestContact(c,guest,data,context.userId);
       createdId=guest.id;
     }
     if(data.kind==='recipient') {
       const previous=data.id?required(checked(await c.from('invitation_recipients').select('sign_in_email').eq('id',data.id).eq('group_id',data.groupId).single())):null;
       const changed=previous&&recipientIdentityChanged(previous.sign_in_email,data.email);
+      // The head of family is one of the group's guests: their address and their number are kept on their own line,
+      // where the messages and the code by phone look for them. Nothing is written when the number is missing.
+      const members=checked(await c.from('wedding_guests').select('*').eq('group_id',data.groupId)) ?? [];
+      const self=members.find(g=>!g.is_plus_one&&sameName(g.name,data.name));
+      if(!self) throw new Error('Le chef de famille doit être l’un des invités du groupe.');
+      if(!(data.whatsapp===undefined?self.whatsapp:data.whatsapp)) throw new Error('Le chef de famille doit avoir un numéro WhatsApp.');
+      if(data.whatsapp&&normalizeContact('whatsapp',data.whatsapp)!==self.whatsapp&&data.consent!==true) throw new Error('Un numéro WhatsApp ne s’enregistre qu’avec l’accord de la personne : cochez la case qui le confirme.');
       const values={group_id:data.groupId,name:data.name,sign_in_email:data.email.trim().toLowerCase(),recipient_slot:data.slot,preferred_language:data.locale,...(changed?{user_id:null,token_hash:null,revoked_at:new Date().toISOString(),access_valid_after:new Date().toISOString()}:{})};
       checked(data.id?await c.from('invitation_recipients').update(values).eq('id',data.id):await c.from('invitation_recipients').insert(values));
+      await writeGuestContact(c,self,{email:values.sign_in_email,...(data.whatsapp!==undefined?{whatsapp:data.whatsapp}:{}),...(data.consent!==undefined?{consent:data.consent}:{})},context.userId);
     }
     if(data.kind==='revoke') checked(await c.from('invitation_recipients').update({revoked_at:new Date().toISOString(),token_hash:null,access_valid_after:new Date().toISOString()}).eq('id',data.id));
     if(data.kind==='deleteGroup') checked(await c.from('invitation_groups').delete().eq('id',data.id));
@@ -403,7 +423,7 @@ export const manageWedding = createServerFn({method:'POST'}).middleware([require
         if(moment.rsvp) {
           const day=moment.date||config.weddingDate;
           // Among the choices of the reply, the moment goes by its short name when it has one.
-          const values={name:replyEventName(moment),venue:moment.address?{fr:moment.address,en:moment.address,ar:moment.address,'ar-Latn':moment.address}:{},starts_at:day?zonedTimeToInstant(`${day}T${moment.time||'12:00'}`,config.weddingTimeZone):null,time_zone:config.weddingTimeZone,published:true};
+          const values={name:replyEventName(moment),venue:moment.address?{fr:moment.address,en:moment.address,ar:moment.address}:{},starts_at:day?zonedTimeToInstant(`${day}T${moment.time||'12:00'}`,config.weddingTimeZone):null,time_zone:config.weddingTimeZone,published:true};
           const wasAsked=events.find(e=>e.id===eventId)?.published===true;
           if(eventId) checked(await c.from('wedding_events').update(values).eq('id',eventId));
           else eventId=required(checked(await supabaseAdmin.from('wedding_events').insert(values).select('id').single())).id;
@@ -447,9 +467,9 @@ export const manageWedding = createServerFn({method:'POST'}).middleware([require
   });
 
 // A message as the administrators compose it: who it is for, its words in each language, the page its link opens.
-const audienceInput=z.object({scope:z.enum(['all','groups','guests']),groups:z.array(uuid).max(2000),guests:z.array(uuid).max(5000),reply:z.enum(replyFilters),event:z.union([uuid,z.literal('')]),eventMode:z.enum(['attending','invited']),language:z.enum(['','fr','en','ar','ar-Latn'])});
+const audienceInput=z.object({scope:z.enum(['all','groups','guests']),groups:z.array(uuid).max(2000),guests:z.array(uuid).max(5000),reply:z.enum(replyFilters),event:z.union([uuid,z.literal('')]),eventMode:z.enum(['attending','invited']),language:z.enum(['','fr','en','ar'])});
 const textInput=z.object({subject:z.string().trim().max(200),body:z.string().trim().max(10000)}).optional();
-const messageInput=z.object({audience:audienceInput,texts:z.object({fr:textInput,en:textInput,ar:textInput,'ar-Latn':textInput}),channels:z.array(z.enum(['email','whatsapp'])).min(1),page:z.enum(linkPages)});
+const messageInput=z.object({audience:audienceInput,texts:z.object({fr:textInput,en:textInput,ar:textInput}),channels:z.array(z.enum(['email','whatsapp'])).min(1),page:z.enum(linkPages)});
 type ComposedMessage=z.infer<typeof messageInput>;
 // What is written down for a message, in the site's main language where one text stands for all.
 const messageRow=(data: ComposedMessage, values: unknown)=>{const main=readSettings(values).defaultLanguage;return {main,...composedRow(data,main)};};
@@ -584,6 +604,29 @@ export const saveSiteDescription = createServerFn({method:'POST'}).middleware([r
    return readSiteDescription({site_description:{titles,description:data.description,image,imageType}});
  });
 
+// The illustration shown in every e-mail, beside its text. A mailbox fetches it long after the message left and
+// without any session: like the thumbnail, it is public by nature and saved apart, by its own function.
+export const saveMailImage = createServerFn({method:'POST'}).middleware([requireSupabaseAuth])
+ .inputValidator((input:unknown)=>z.object({image:z.union([z.literal('remove'),z.object({type:z.enum(siteImageTypes),base64:z.string().max(7*1024*1024)})])}).parse(input))
+ .handler(async({data,context})=>{
+   const c=context.supabase;await assertAdmin(c);
+   const before=readMailImage(await readValues(c));
+   const {supabaseAdmin}=await import('@/integrations/supabase/client.server');
+   let next:{path:string;type:string}={path:'',type:''};
+   if(data.image!=='remove') {
+     const {bytes,genuine}=pictureBytes(data.image.type,data.image.base64);
+     if(!bytes.length||bytes.length>programmeImageLimit) throw new Error('Image trop volumineuse : 5 Mo maximum.');
+     if(!genuine) throw new Error('Le fichier ne correspond pas à une image JPEG, PNG ou WebP.');
+     next={path:`mail/${crypto.randomUUID()}`,type:data.image.type};
+     checked(await supabaseAdmin.storage.from('wedding-private').upload(next.path,bytes,{contentType:next.type}));
+   }
+   // The settings are read again just before writing: another change made meanwhile is kept.
+   checked(await c.from('wedding_settings').update({values:{...valuesObject(await readValues(c)),mail_image:next}}).eq('id',true));
+   // One picture at a time: the e-mails already sent show the new one, or none once it is removed.
+   if(before.path&&before.path!==next.path) await supabaseAdmin.storage.from('wedding-private').remove([before.path]);
+   return readMailImage({mail_image:next});
+ });
+
 // Sends a made-up code with the template of the sign-in codes, to prove that WhatsApp accepts it:
 // the name, the language, the "copy the code" button. Nothing is signed in with that code.
 export const sendTestCode = createServerFn({method:'POST'}).middleware([requireSupabaseAuth])
@@ -606,10 +649,11 @@ export const sendTestCode = createServerFn({method:'POST'}).middleware([requireS
 // Sends the message being written to the administrator's own address, in one language, so that
 // they see it as a guest would. The link opens the page chosen, behind the sign-in.
 export const sendMessageTest = createServerFn({method:'POST'}).middleware([requireSupabaseAuth])
- .inputValidator((input:unknown)=>z.object({texts:messageInput.shape.texts,page:z.enum(linkPages),locale:z.enum(['fr','en','ar','ar-Latn']),origin:originInput}).parse(input))
+ .inputValidator((input:unknown)=>z.object({texts:messageInput.shape.texts,page:z.enum(linkPages),locale:z.enum(['fr','en','ar']),origin:originInput}).parse(input))
  .handler(async({data,context})=>{
    const c=context.supabase;await assertAdmin(c);
-   const config=readSettings(await readValues(c));
+   const saved=await readValues(c);
+   const config=readSettings(saved);
    if(!config.senderEmail) throw new Error('Enregistrez d’abord l’adresse d’expédition dans « Réglages Emails ».');
    const to=(await c.auth.getUser()).data.user?.email;
    if(!to) throw new Error('Votre adresse e-mail est introuvable.');
@@ -617,7 +661,7 @@ export const sendMessageTest = createServerFn({method:'POST'}).middleware([requi
    for(const locale of messageLocales) { const text=data.texts[locale]; if(text?.body) texts[locale]=text; }
    const words=textFor(texts,data.locale,config.defaultLanguage);
    if(!words.body||!words.subject) throw new Error('Écrivez l’objet et le texte avant de vous envoyer un test.');
-   const mail=composeMail({kind:'announcement',page:data.page,personal:false,subject:`[Test] ${words.subject}`,body:words.body,locale:data.locale,link:mailLink(data.page,siteOrigin(data.origin)),coupleNames:config.coupleNames});
+   const mail=composeMail({kind:'announcement',page:data.page,personal:false,subject:`[Test] ${words.subject}`,body:words.body,locale:data.locale,link:mailLink(data.page,siteOrigin(data.origin)),coupleNames:config.coupleNames,title:'Famille Exemple',image:mailImageUrl(readMailImage(saved),siteOrigin(config.siteOrigin)||siteOrigin(data.origin))});
    const outcome=await deliverEmail({from:senderLine(config),to,...mail});
    if(!outcome.ok) throw new Error(outcome.error);
    return {to};
@@ -653,7 +697,7 @@ export const sendTestEmail = createServerFn({method:'POST'}).middleware([require
    const account=await c.auth.getUser();
    const to=account.data.user?.email;
    if(!to) throw new Error('Votre adresse e-mail est introuvable.');
-   const mail=composeMail({kind:'announcement',subject:'E-mail de test du site du mariage',body:'Ceci est un e-mail de test.\n\nS’il vous parvient, l’adresse d’expédition fonctionne : vous pouvez activer les envois aux invités.',locale:'fr',link:mailLink('card',siteOrigin(data.origin)),coupleNames:config.coupleNames});
+   const mail=composeMail({kind:'announcement',subject:'E-mail de test du site du mariage',body:'Ceci est un e-mail de test.\n\nS’il vous parvient, l’adresse d’expédition fonctionne : vous pouvez activer les envois aux invités.',locale:'fr',link:mailLink('card',siteOrigin(data.origin)),coupleNames:config.coupleNames,image:mailImageUrl(readMailImage(current),siteOrigin(config.siteOrigin)||siteOrigin(data.origin))});
    const outcome=await deliverEmail({from:senderLine(config),to,...mail});
    if(!outcome.ok) throw new Error(outcome.error);
    checked(await c.from('wedding_settings').update({values:{...valuesObject(current),sender_verified:true,proven_sender_email:config.senderEmail,site_origin:siteOrigin(data.origin)}}).eq('id',true));
@@ -763,29 +807,50 @@ export const issueInvitation = createServerFn({method:'POST'}).middleware([requi
  .handler(async({data,context})=>{
    await assertAdmin(context.supabase);
    const token=await issuePersonalToken(context.supabase,data.id);
-   return {token};
+   // The link as it is handed out: short (the group's name and four characters) unless the settings say otherwise.
+   const recipient=required(checked(await context.supabase.from('invitation_recipients').select('group_id').eq('id',data.id).single()));
+   const group=required(checked(await context.supabase.from('invitation_groups').select('display_name').eq('id',recipient.group_id).single()));
+   const short=readSettings(await readValues(context.supabase)).shortLinks;
+   return {token,path:linkPath({token,groupName:group.display_name,short})};
  });
-export const claimInvitation=createServerFn({method:'POST'})
- .inputValidator((input:unknown)=>z.object({token:z.string().regex(/^[a-f0-9]{64}$/)}).parse(input))
- .handler(async({data})=>{
-   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data.token))),n=>n.toString(16).padStart(2,'0')).join('');
+// The session a personal link opens, once the link is known to be this recipient's current one. The exchange is made
+// on a client of its own: a guest session is never installed on the shared privileged client.
+async function linkSession(recipient:{id:string;sign_in_email:string;user_id:string|null;access_valid_after:string},hash:string) {
+   const unavailable=new Error('Invitation indisponible.');
+   if(!recipient.user_id) throw unavailable;
    const {supabaseAdmin}=await import('@/integrations/supabase/client.server');
-   const recipient=checked(await supabaseAdmin.from('invitation_recipients').select('id,sign_in_email,user_id,revoked_at,access_valid_after').eq('token_hash',hash).is('revoked_at',null).maybeSingle());
-   if(!recipient?.user_id) throw new Error('Invitation indisponible.');
    const delay=new Date(recipient.access_valid_after).getTime()-Date.now();
    if(delay>0&&delay<=1000) await new Promise(resolve=>setTimeout(resolve,delay+10));
    const generated=await supabaseAdmin.auth.admin.generateLink({type:'magiclink',email:recipient.sign_in_email});
-   if(generated.error || !generated.data.properties?.hashed_token) throw new Error('Invitation indisponible.');
-   // Never install a guest session on the shared privileged client.
+   if(generated.error || !generated.data.properties?.hashed_token) throw unavailable;
    const {createClient}=await import('@supabase/supabase-js');
    const url=process.env['SUPABASE_URL'],key=process.env['SUPABASE_PUBLISHABLE_KEY'];
-   if(!url||!key)throw new Error('Invitation indisponible.');
+   if(!url||!key)throw unavailable;
    const exchangeClient=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
    const verified=await exchangeClient.auth.verifyOtp({type:'magiclink',token_hash:generated.data.properties.hashed_token});
-   if(verified.error || !verified.data.session || verified.data.user?.id!==recipient.user_id) throw new Error('Invitation indisponible.');
+   if(verified.error || !verified.data.session || verified.data.user?.id!==recipient.user_id) throw unavailable;
    const stillValid=checked(await supabaseAdmin.from('invitation_recipients').select('id').eq('id',recipient.id).eq('token_hash',hash).eq('user_id',recipient.user_id).is('revoked_at',null).maybeSingle());
-   if(!stillValid)throw new Error('Invitation indisponible.');
+   if(!stillValid)throw unavailable;
    return {access_token:verified.data.session.access_token,refresh_token:verified.data.session.refresh_token};
+}
+export const claimInvitation=createServerFn({method:'POST'})
+ .inputValidator((input:unknown)=>z.object({token:z.string().regex(/^[a-f0-9]{64}$/)}).parse(input))
+ .handler(async({data})=>{
+   const hash=await linkFingerprint(data.token);
+   const {supabaseAdmin}=await import('@/integrations/supabase/client.server');
+   const recipient=checked(await supabaseAdmin.from('invitation_recipients').select('id,sign_in_email,user_id,revoked_at,access_valid_after').eq('token_hash',hash).is('revoked_at',null).maybeSingle());
+   if(!recipient?.user_id) throw new Error('Invitation indisponible.');
+   return linkSession(recipient,hash);
+ });
+// A personal link in its short form: the group's name as an address writes it, and four characters. Which access it
+// stands for, and how wrong tries are counted, is worked out with the sending; here the session is opened.
+export const claimShortLink=createServerFn({method:'POST'})
+ .inputValidator((input:unknown)=>z.object({group:z.string().max(60).regex(groupSlugPattern),code:z.string().regex(shortCodePattern)}).parse(input))
+ .handler(async({data})=>{
+   const {supabaseAdmin}=await import('@/integrations/supabase/client.server');
+   const holder=await shortLinkHolder(supabaseAdmin,data.group,data.code);
+   if(!holder) throw new Error('Invitation indisponible.');
+   return linkSession(holder,holder.token_hash);
  });
 // Whose space a number opens, read with the privileged client since nobody is signed in yet.
 // The number must be one a group gave with its agreement, and belong to that group only.
@@ -796,6 +861,18 @@ async function recipientOfNumber(admin:Client,number:string) {
   const groupId=groupIds[0] ?? '';
   const [guests,recipients]=await Promise.all([admin.from('wedding_guests').select('id,group_id,name,email,whatsapp').eq('group_id',groupId),admin.from('invitation_recipients').select('id,group_id,name,sign_in_email,recipient_slot,user_id,preferred_language').eq('group_id',groupId).is('revoked_at',null)]);
   return recipientForNumber({number,contacts,guests:checked(guests) ?? [],recipients:checked(recipients) ?? []});
+}
+// Whose space an e-mail address opens, read with the privileged client since nobody is signed in yet: the access of
+// the head of family whose address it is, or the access of the group of the guest whose address it is.
+async function recipientOfEmail(admin:Client,email:string) {
+  const columns='id,group_id,name,sign_in_email,recipient_slot,user_id,preferred_language';
+  const own=checked(await admin.from('invitation_recipients').select(columns).eq('sign_in_email',email).is('revoked_at',null).maybeSingle());
+  if(own) return own;
+  const guests=checked(await admin.from('wedding_guests').select('group_id,email').eq('email',email)) ?? [];
+  const groupIds=[...new Set(guests.map(g=>g.group_id))];
+  if(groupIds.length!==1) return undefined;
+  const recipients=checked(await admin.from('invitation_recipients').select(columns).eq('group_id',groupIds[0] ?? '').is('revoked_at',null)) ?? [];
+  return recipientForEmail({email,guests,recipients});
 }
 // A sign-in code, asked for with the e-mail address of the invitation or with a phone number the
 // group gave. By e-mail the code leaves through the mail service; by phone, on WhatsApp.
@@ -834,16 +911,17 @@ export const requestGuestCode=createServerFn({method:'POST'})
      const generated=await supabaseAdmin.auth.admin.generateLink({type:'magiclink',email:holder.sign_in_email});
      const code=generated.data.properties?.email_otp;
      if(generated.error || !code) return unavailable('code',generated.error?.message);
-     const language=(['fr','en','ar','ar-Latn'] as const).find(l=>l===holder.preferred_language) ?? wanted.defaultLanguage;
+     const language=(['fr','en','ar'] as const).find(l=>l===holder.preferred_language) ?? wanted.defaultLanguage;
      const outcome=await deliverWhatsApp({to:number,template:wanted.codeTemplate,language:templateLanguageFor(wanted,language),code});
      if(!outcome.ok) return unavailable('WhatsApp',outcome.error);
      return {status:'sent' as const};
    }
    if(config['sender_verified']!==true || config['access_email_enabled']!==true || typeof config['sender_email']!=='string') return {status:'setup_required' as const};
    if(!process.env['LOVABLE_API_KEY'] || !process.env['RESEND_API_KEY']) return {status:'setup_required' as const};
-   const found=await supabaseAdmin.from('invitation_recipients').select('id,user_id,sign_in_email').eq('sign_in_email',data.email.toLowerCase()).is('revoked_at',null).maybeSingle();
-   if(found.error) return unavailable('base',found.error.message);
-   const recipient=found.data;
+   const address=data.email.trim().toLowerCase();
+   let recipient:Awaited<ReturnType<typeof recipientOfEmail>>;
+   try { recipient=await recipientOfEmail(supabaseAdmin,address); }
+   catch(error) { return unavailable('base',error instanceof Error?error.message:undefined); }
    if(!recipient) return {status:'unknown' as const};
    // An invited address whose personal link was never issued has no sign-in account yet: it gets one now,
    // so the code works for every invited address and not only for those already sent a link.
@@ -854,10 +932,28 @@ export const requestGuestCode=createServerFn({method:'POST'})
    const generated=await supabaseAdmin.auth.admin.generateLink({type:'magiclink',email:recipient.sign_in_email});
    const code=generated.data.properties?.email_otp;
    if(generated.error || !code) return unavailable('code',generated.error?.message);
-   const text=`Votre code d’accès à l’invitation : ${code}\n\nYour invitation access code: ${code}\n\nCe code expire bientôt. This code expires soon.`;
-   const outcome=await deliverEmail({from:senderLine(readSettings(settings)),to:recipient.sign_in_email,subject:'Votre code d’accès · Your access code',text,html:`<p>Votre code d’accès à l’invitation : <strong>${code}</strong></p><p>Your invitation access code: <strong>${code}</strong></p><p>Ce code expire bientôt. This code expires soon.</p>`});
+   // The code goes to the address that asked for it: the guest's own, even when the space it opens is their group's.
+   const wanted=readSettings(settings);
+   const language=(['fr','en','ar'] as const).find(l=>l===recipient.preferred_language) ?? wanted.defaultLanguage;
+   const words=codeMailWords(language);
+   const mail=composeMail({kind:'announcement',subject:words.subject,body:`${words.body}\n\n${words.expires}`,locale:language,code,coupleNames:wanted.coupleNames,image:mailImageUrl(readMailImage(settings),siteOrigin(wanted.siteOrigin))});
+   const outcome=await deliverEmail({from:senderLine(wanted),to:address,...mail});
    if(!outcome.ok) return unavailable('e-mail',outcome.unreachable?`error code: ${outcome.network??''}`:outcome.error);
    return {status:'sent' as const};
+ });
+// The code received by e-mail opens the space of the person that address stands for: a head of family's own access,
+// or for any other guest the access of their group. The code is checked here, on a client of its own, and only the
+// session comes back.
+export const verifyGuestEmailCode=createServerFn({method:'POST'})
+ .inputValidator((input:unknown)=>z.object({email:z.string().email(),code:z.string().trim().regex(/^\d{6,10}$/)}).parse(input))
+ .handler(async({data})=>{
+   const refused=new Error('Code incorrect ou expiré.');
+   const {supabaseAdmin}=await import('@/integrations/supabase/client.server');
+   const holder=await recipientOfEmail(supabaseAdmin,data.email.trim().toLowerCase());
+   if(!holder?.user_id) throw refused;
+   const session=await codeSession({email:holder.sign_in_email,code:data.code,userId:holder.user_id});
+   if(!session) throw refused;
+   return session;
  });
 // The code received by phone opens the space of the person that number stands for. The browser never
 // learns which address that is: the code is checked here, on a client of its own, and only the session comes back.

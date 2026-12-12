@@ -1,14 +1,16 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Globe, ImagePlus, Save, Trash2 } from "lucide-react";
+import { Globe, ImagePlus, Mail, Save, Trash2 } from "lucide-react";
 import { Panel } from "./admin-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "./wedding-fields";
-import { saveSiteDescription, type ManagementData } from "@/lib/wedding.functions";
+import { saveMailImage, saveSiteDescription, type ManagementData } from "@/lib/wedding.functions";
 import {
+  mailImageUrl,
+  readMailImage,
   readSiteDescription,
   siteDescriptionLimit,
   siteImageTypes,
@@ -218,6 +220,129 @@ export function SiteDescriptionSettings({ data }: { data: ManagementData }) {
           </p>
         )}
       </form>
+    </Panel>
+  );
+}
+
+/**
+ * The illustration every e-mail shows beside its text, in an arch on a green
+ * panel. Saved as soon as it is chosen. A mailbox fetches it without any
+ * session, long after the message left: like the thumbnail it is public, and
+ * an e-mail already sent shows whichever picture is here when it is opened.
+ */
+export function MailIllustration({ data }: { data: ManagementData }) {
+  const save = useServerFn(saveMailImage);
+  const cache = useQueryClient();
+  const saved = readMailImage(data.settings);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [problem, setProblem] = useState("");
+  const file = useRef<HTMLInputElement>(null);
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  const shown = mailImageUrl(saved, origin);
+
+  async function send(image: "remove" | { type: SiteImageType; base64: string }, done: string) {
+    setBusy(true);
+    setNote("");
+    setProblem("");
+    try {
+      await save({ data: { image } });
+      await cache.invalidateQueries({ queryKey: ["wedding-management"] });
+      setNote(done);
+    } catch (error) {
+      setProblem(
+        error instanceof Error && error.message ? error.message : "Enregistrement impossible.",
+      );
+    } finally {
+      setBusy(false);
+      if (file.current) file.current.value = "";
+    }
+  }
+  async function pick(chosen: File | undefined) {
+    setProblem("");
+    if (!chosen) return;
+    if (!(siteImageTypes as readonly string[]).includes(chosen.type)) {
+      setProblem("Choisissez une image JPEG, PNG ou WebP.");
+      return;
+    }
+    if (chosen.size > programmeImageLimit) {
+      setProblem("Image trop volumineuse : 5 Mo maximum.");
+      return;
+    }
+    await send(
+      { type: chosen.type as SiteImageType, base64: await asBase64(chosen) },
+      "Illustration enregistrée : les prochains e-mails la montrent.",
+    );
+  }
+
+  return (
+    <Panel
+      title="Illustration des e-mails"
+      icon={Mail}
+      note="L’image montrée dans chaque e-mail, à côté du texte, dans une arche sur fond vert. Sans illustration, l’e-mail ne contient que le texte."
+    >
+      <div className="grid gap-3">
+        <p className="max-w-2xl text-xs text-muted-foreground">
+          Format portrait conseillé, par exemple 600 × 900 px ; JPEG, PNG ou WebP, 5 Mo au plus.
+          Cette image est publique par nature : une messagerie la charge sans connexion. Certaines
+          messageries n’arrondissent pas les images ou les masquent tant que le lecteur ne les
+          affiche pas : le texte reste lisible sans elle.
+        </p>
+        {shown ? (
+          <img
+            src={shown}
+            alt="Illustration actuelle des e-mails"
+            className="aspect-[2/3] w-40 rounded-t-full border object-cover"
+          />
+        ) : (
+          <p className="text-sm text-muted-foreground">Aucune illustration pour le moment.</p>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            ref={file}
+            type="file"
+            accept={siteImageTypes.join(",")}
+            className="sr-only"
+            aria-label="Choisir l’illustration des e-mails"
+            onChange={(e) => void pick(e.target.files?.[0])}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => file.current?.click()}
+          >
+            <ImagePlus />
+            {shown ? "Changer l’illustration" : "Choisir une illustration"}
+          </Button>
+          {shown && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void send(
+                  "remove",
+                  "Illustration retirée : les e-mails déjà envoyés ne la montrent plus.",
+                )
+              }
+            >
+              <Trash2 />
+              Retirer l’illustration
+            </Button>
+          )}
+          {problem && (
+            <p role="alert" className="text-sm text-destructive">
+              {problem}
+            </p>
+          )}
+        </div>
+        {note && (
+          <p role="status" className="border-l-2 border-stationery-gold pl-4 text-sm">
+            {note}
+          </p>
+        )}
+      </div>
     </Panel>
   );
 }

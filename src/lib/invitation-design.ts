@@ -93,7 +93,7 @@ export const cardLimits = {
   ruleWidth: [20, 400],
 } as const;
 
-const locales: WeddingLocale[] = ["fr", "en", "ar", "ar-Latn"];
+const locales: WeddingLocale[] = ["fr", "en", "ar"];
 const each = (write: (locale: WeddingLocale) => string): LocalText =>
   Object.fromEntries(locales.map((locale) => [locale, write(locale)]));
 
@@ -283,7 +283,7 @@ export type CardValues = {
   deadline: string;
 };
 
-const and: Record<WeddingLocale, string> = { fr: " et ", en: " and ", ar: " و", "ar-Latn": " w " };
+const and: Record<WeddingLocale, string> = { fr: " et ", en: " and ", ar: " و" };
 
 /** "Camille", "Camille et Alex", "Camille, Alex et Sam": a list the way it is said. */
 export function listNames(names: string[], locale: WeddingLocale) {

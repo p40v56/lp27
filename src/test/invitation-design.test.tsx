@@ -78,7 +78,6 @@ describe("References in the card's texts", () => {
     expect(listNames(["Camille"], "fr")).toBe("Camille");
     expect(listNames(["Camille", "Alex"], "fr")).toBe("Camille et Alex");
     expect(listNames(["Camille", "Alex", "Sam"], "en")).toBe("Camille, Alex and Sam");
-    expect(listNames(["Camille", "Alex", "Sam"], "ar-Latn")).toBe("Camille, Alex w Sam");
     expect(listNames(["كميل", "ألكس", "سام"], "ar")).toBe("كميل، ألكس وسام");
     expect(listNames([], "fr")).toBe("");
   });

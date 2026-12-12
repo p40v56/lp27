@@ -193,7 +193,7 @@ describe("The other exports", () => {
       sendingStatus: { job: true },
     });
     expect(sheets.map((sheet) => sheet.name)).toEqual([
-      "Destinataires",
+      "Chefs de famille",
       "Souvenirs",
       "Chansons",
       "Réglages",

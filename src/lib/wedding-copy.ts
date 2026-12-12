@@ -1,4 +1,4 @@
-export type WeddingLocale = "fr" | "en" | "ar" | "ar-Latn";
+export type WeddingLocale = "fr" | "en" | "ar";
 
 export const weddingCopy = {
   fr: {
@@ -106,39 +106,6 @@ export const weddingCopy = {
     resend: "ابعتولي رمز جديد",
     changeEmail: "غيّر الإيميل",
     sent: "بعتنالك رمز عالإيميل.",
-  },
-  "ar-Latn": {
-    methods: "Kif baddak tfout?",
-    byEmail: "Code 3al email",
-    byPhone: "Code 3al telephone",
-    byPassword: "Kelmet el serr",
-    phone: "Ra2m telephonak",
-    phoneDescription:
-      "Ektob ra2m el WhatsApp el msajjal bi da3wtak, ma3 ramz el balad (masalan +33 6 12 34 56 78).",
-    passwordDescription: "Ektob emailak w kelmet el serr yalli 3melta bi masa7et el ma3azim.",
-    phoneSent: "Iza hal ra2m msajjal bi da3wtak, ba3atnelak code 3al WhatsApp.",
-    phonePending:
-      "El code 3al telephone ba3do mesh metwaffar. Khtar el code 3al email aw kelmet el serr.",
-    phoneInvalid: "Hal ra2m mesh sa7i7. Ektbo ma3 ramz el balad, masalan +33 6 12 34 56 78.",
-    phoneCode: "El code yalli weslak 3al WhatsApp",
-    changePhone: "Ghayyer el ra2m",
-    password: "Kelmet el serr",
-    wrongPassword: "El email aw kelmet el serr ghalat.",
-    signIn: "Masa7et el ma3azim",
-    title: "Da3wtak",
-    description: "Ektob el email yalli wesletak 3le el da3we.",
-    email: "Emailak",
-    send: "Eb3atoule el code",
-    pending: "El dkhoul ba3do mesh maftou7. El codes byesiro metwefrin ba3d tajhiz email el ersel.",
-    unknown: "Hayda el email mesh ma3rouf. Esta3mel el email yalli wsoltak 3leh el da3we.",
-    unavailable: "Ma 3am ne2dar neb3at el code halla2. Jarrbo ba3d kam d2i2a.",
-    close: "Sakker",
-    code: "El code yalli weslak bel email",
-    open: "Efta7 da3wte",
-    invalid: "Hayda el code ghalat aw kholset meddetou.",
-    resend: "Eb3atoule code jdid",
-    changeEmail: "Ghayyer el email",
-    sent: "Ba3atnelak code 3al email.",
   },
 } satisfies Record<WeddingLocale, Record<string, string>>;
 
