@@ -63,7 +63,6 @@ type MailCopy = {
   forNoContact: string;
   personalLink: string;
   signIn: string;
-  footer: string;
   /** The small line above the name written large. */
   kicker: string;
   /** What stands before the couple's names, under the button. */
@@ -93,7 +92,6 @@ const copy: Record<WeddingLocale, MailCopy> = {
       "Nous n’avons pas de coordonnées pour leur écrire directement : merci de le leur transmettre.",
     personalLink: "Votre lien est personnel. Merci de ne pas le partager.",
     signIn: "Connectez-vous avec l’adresse e-mail à laquelle ce message vous est envoyé.",
-    footer: "Vous recevez ce message parce que vous êtes invité à notre mariage.",
     kicker: "Invitation au mariage",
     signOff: "À très bientôt,",
     codeSubject: "Votre code d’accès",
@@ -117,7 +115,6 @@ const copy: Record<WeddingLocale, MailCopy> = {
     forNoContact: "We have no contact details to write to them directly: please pass it on.",
     personalLink: "Your link is personal. Please do not share it.",
     signIn: "Sign in with the e-mail address this message was sent to.",
-    footer: "You are receiving this message because you are invited to our wedding.",
     kicker: "Wedding invitation",
     signOff: "See you very soon,",
     codeSubject: "Your access code",
@@ -140,7 +137,6 @@ const copy: Record<WeddingLocale, MailCopy> = {
     forNoContact: "ما عنّا طريقة نكتبلن مباشرة: يا ريت توصّلولن ياها.",
     personalLink: "هالرابط شخصي: ما تبعتوه لحدا.",
     signIn: "فوتوا بالإيميل يلّي وصلتكن عليه هالرسالة.",
-    footer: "وصلتكن هالرسالة لأنكن معزومين عَ عرسنا.",
     kicker: "دعوة عَ العرس",
     signOff: "منشوفكن قريباً،",
     codeSubject: "كود الدخول",
@@ -339,7 +335,7 @@ export function weddingOf(names: string, locale: WeddingLocale) {
 /**
  * The words the site itself puts around a message, in the reader's language:
  * the small line above the name, what the button says, the words before the
- * signature, the note under it and the last line. A link that signs in names
+ * signature and the note under it; nothing is written under the card. A link that signs in names
  * the page it opens; a link to the card that does not sign in opens the guest
  * space, behind its sign-in.
  */
@@ -350,7 +346,6 @@ export function mailFrame(locale: WeddingLocale, page: LinkPage, personal: boole
     button: page === "card" && !personal ? words.openSpace : linkLabel(page, locale),
     signOff: words.signOff,
     note: personal ? words.personalLink : words.signIn,
-    footer: words.footer,
   };
 }
 
@@ -400,7 +395,7 @@ export function composeMail(input: {
 }) {
   const page = input.page ?? readSendKind(input.kind).page;
   const personal = input.personal ?? input.kind === "invitation";
-  const { kicker, button, signOff, note, footer } = mailFrame(input.locale, page, personal);
+  const { kicker, button, signOff, note } = mailFrame(input.locale, page, personal);
   const rtl = input.locale === "ar";
   const couple = (input.coupleNames ?? "").trim();
   const title = (input.title ?? "").trim() || weddingOf(couple, input.locale);
@@ -461,7 +456,6 @@ export function composeMail(input: {
     `<body style="margin:0;padding:0;background:#efe9dd">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#efe9dd"><tr><td align="center" style="padding:24px 12px">` +
     `<table role="presentation" width="${width}" cellpadding="0" cellspacing="0" border="0" dir="${rtl ? "rtl" : "ltr"}" style="width:100%;max-width:${width}px;background:${paper};border-collapse:separate;border-spacing:0">${edge}<tr>${gap(paper)}${text}${art}</tr>${edge}</table>` +
-    `<p style="margin:14px 0 0;font-family:${sans};font-size:11px;line-height:1.5;color:#8a837a">${escapeHtml(footer)}</p>` +
     `</td></tr></table></body></html>`;
   const plain = [
     kicker,
@@ -471,7 +465,6 @@ export function composeMail(input: {
     link ? `${button} : ${link}` : "",
     couple ? `${signOff}\n${couple}` : "",
     small,
-    footer,
   ]
     .filter(Boolean)
     .join("\n\n");

@@ -1,13 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { EnvelopeReveal } from "@/components/envelope-reveal";
-import { armEnvelope, disarmEnvelope, envelopeArmed, envelopeDuration } from "@/lib/envelope";
+import {
+  armEnvelope,
+  disarmEnvelope,
+  envelopeArmed,
+  envelopeDue,
+  envelopeDuration,
+  envelopeLikely,
+  envelopeSeen,
+  markEnvelopeOpened,
+  readEnvelopeMode,
+} from "@/lib/envelope";
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   sessionStorage.clear();
+  localStorage.clear();
 });
 
 describe("The envelope a personal link arrives as", () => {
@@ -17,6 +28,42 @@ describe("The envelope a personal link arrives as", () => {
     expect(envelopeArmed()).toBe(true);
     disarmEnvelope();
     expect(envelopeArmed()).toBe(false);
+  });
+
+  it("is due at every opening, the first time on a device, or never, as the administrators chose", () => {
+    expect(readEnvelopeMode("always")).toBe("always");
+    expect(readEnvelopeMode("off")).toBe("off");
+    // Nothing chosen yet, or something unknown: the first time only.
+    expect(readEnvelopeMode(undefined)).toBe("first");
+    expect(readEnvelopeMode("toujours")).toBe("first");
+    expect(envelopeSeen()).toBe(false);
+    expect(envelopeDue("first")).toBe(true);
+    expect(envelopeDue("always")).toBe(true);
+    expect(envelopeDue("off")).toBe(false);
+    armEnvelope();
+    markEnvelopeOpened();
+    // Opened once: this device has seen it, and the link's arming is spent.
+    expect(envelopeSeen()).toBe(true);
+    expect(envelopeArmed()).toBe(false);
+    expect(envelopeDue("first")).toBe(false);
+    expect(envelopeDue("always")).toBe(true);
+    expect(envelopeDue("off")).toBe(false);
+  });
+
+  it("stands while the page loads when a link armed it or the last visit's choice says so", () => {
+    expect(envelopeLikely()).toBe(false);
+    armEnvelope();
+    expect(envelopeLikely()).toBe(true);
+    disarmEnvelope();
+    // The choice known at the last visit is kept for the next one.
+    envelopeDue("first");
+    expect(envelopeLikely()).toBe(true);
+    markEnvelopeOpened();
+    expect(envelopeLikely()).toBe(false);
+    envelopeDue("always");
+    expect(envelopeLikely()).toBe(true);
+    envelopeDue("off");
+    expect(envelopeLikely()).toBe(false);
   });
 
   it("shows the card at once in a browser that keeps nothing", () => {
@@ -69,7 +116,7 @@ describe("The envelope a personal link arrives as", () => {
     expect(document.documentElement).not.toHaveClass("envelope-shown");
   });
 
-  it("opens from the keyboard, and at once for a reader who asked for less motion", () => {
+  it("opens from the keyboard, with the same animation on a device set to reduce motion", () => {
     vi.useFakeTimers();
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce") }));
     const opened = vi.fn();
@@ -80,7 +127,10 @@ describe("The envelope a personal link arrives as", () => {
     fireEvent.keyDown(envelope, { key: "a" });
     expect(envelope).toHaveAttribute("data-opening", "false");
     fireEvent.keyDown(envelope, { key: "Enter" });
-    act(() => vi.advanceTimersByTime(350));
+    // No shortcut: the card is let out only once the whole animation has played.
+    act(() => vi.advanceTimersByTime(envelopeDuration - 1));
+    expect(opened).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
     expect(opened).toHaveBeenCalledOnce();
   });
 

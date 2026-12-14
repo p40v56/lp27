@@ -61,6 +61,7 @@ describe("The settings page", () => {
       "Description du site",
       "Icône du site",
       "Illustration des e-mails",
+      "Animation de l’enveloppe",
       "Liens des messages",
       "Connexion : code par téléphone",
       "Connexion : mon accès",
@@ -111,6 +112,23 @@ describe("The settings page", () => {
     cleanup();
     page(<SettingsManager data={data({ contact_links: false })} act={vi.fn()} busy={false} />);
     expect(screen.getByRole("checkbox", { name: /Accès direct aussi/ })).not.toBeChecked();
+  });
+
+  it("lets the envelope be shown at every opening of the card, the first time only, or never", () => {
+    const act = vi.fn().mockResolvedValue(true);
+    page(<SettingsManager data={data()} act={act} busy={false} />);
+    const choices = within(screen.getByRole("radiogroup", { name: "Animation de l’enveloppe" }));
+    expect(choices.getAllByRole("radio")).toHaveLength(3);
+    // Nothing chosen yet: the first time only.
+    expect(choices.getByRole("radio", { name: /Seulement la première fois/ })).toBeChecked();
+    fireEvent.click(choices.getByRole("radio", { name: /À chaque ouverture du faire-part/ }));
+    expect(act).toHaveBeenCalledExactlyOnceWith({
+      kind: "settings",
+      values: { envelope: "always" },
+    });
+    cleanup();
+    page(<SettingsManager data={data({ envelope_animation: "off" })} act={vi.fn()} busy={false} />);
+    expect(screen.getByRole("radio", { name: /Jamais/ })).toBeChecked();
   });
 
   it("writes short links unless they are switched off, and says what a short code costs", () => {

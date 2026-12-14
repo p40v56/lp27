@@ -17,8 +17,8 @@ const wax = Array.from({ length: 72 }, (_, step) => {
  * card of the page: the card is the letter inside. A touch (or Enter) breaks
  * the seal: the flap lifts, the card rises out of the envelope and settles in
  * the middle of the page, while the envelope slides down and fades, as if the
- * eye followed the card. For a reader who asked for less motion, the envelope
- * simply fades.
+ * eye followed the card. The same animation plays on every device, whatever
+ * its motion setting: the administrators asked for it everywhere.
  *
  * Without `onOpened` the envelope is only shown closed, while the page loads.
  */
@@ -57,10 +57,7 @@ export function EnvelopeReveal({
   function open() {
     if (opening || !onOpened) return;
     setOpening(true);
-    const still =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    timer.current = window.setTimeout(onOpened, still ? 350 : envelopeDuration);
+    timer.current = window.setTimeout(onOpened, envelopeDuration);
   }
 
   return (

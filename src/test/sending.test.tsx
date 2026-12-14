@@ -121,7 +121,6 @@ describe("E-mail to a guest", () => {
       ">Léa &amp; Philippe</p>",
       "Votre lien est personnel. Merci de ne pas le partager.",
       '<img src="https://lp27.fr/api/public/mail-image?v=12345678"',
-      "Vous recevez ce message parce que vous êtes invité à notre mariage.",
     ].map((piece) => mail.html.indexOf(piece));
     expect(order.every((at) => at > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -146,9 +145,17 @@ describe("E-mail to a guest", () => {
         "Ouvrir l’invitation : https://lp27.fr/invite/famille-test/k7wm",
         "À très bientôt,\nLéa & Philippe",
         "Votre lien est personnel. Merci de ne pas le partager.",
-        "Vous recevez ce message parce que vous êtes invité à notre mariage.",
       ].join("\n\n"),
     );
+    // Nothing is written under the card, in the page or in the plain text, in any language.
+    for (const locale of ["fr", "en", "ar"] as const) {
+      const other = composeMail({ ...base, kind: "invitation", locale, link: "https://lp27.fr/" });
+      expect(other.html.endsWith("</table></td></tr></table></body></html>")).toBe(true);
+      for (const words of ["Vous recevez ce message", "You are receiving", "وصلتكن"]) {
+        expect(other.html).not.toContain(words);
+        expect(other.text).not.toContain(words);
+      }
+    }
   });
 
   it("stands as the text alone when the e-mails have no illustration", () => {

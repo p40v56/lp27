@@ -897,7 +897,6 @@ export function MessageManager({ data, preset }: { data: ManagementData; preset?
                     </p>
                   )}
                   <p className="mail-preview-small">{frame.note}</p>
-                  <p className="mail-preview-small">{frame.footer}</p>
                 </Auto>
                 <details className="mail-render">
                   <summary>Voir l’e-mail tel qu’il sera reçu</summary>

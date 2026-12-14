@@ -3,6 +3,7 @@
 // settings row and reach the browser only through invitation-checked server
 // functions, so they never ship in public pages or in the code bundle.
 import type { WeddingLocale } from "./wedding-copy";
+import { readEnvelopeMode, type EnvelopeMode } from "./envelope";
 
 export type WeddingDayMode = "auto" | "on" | "off";
 
@@ -64,6 +65,8 @@ export type WeddingSettings = {
   contactLinks: boolean;
   /** Personal links in their short form: the group's name and four characters. */
   shortLinks: boolean;
+  /** When the card arrives as a sealed envelope: every opening, the first on each device, or never. */
+  envelope: EnvelopeMode;
 };
 
 /** A template name as WhatsApp accepts it: lower-case letters, digits and underscores. */
@@ -197,6 +200,7 @@ export function readSettings(values: unknown): WeddingSettings {
     adminTwoStep: source["admin_two_step"] !== false,
     contactLinks: source["contact_links"] !== false,
     shortLinks: source["short_links"] !== false,
+    envelope: readEnvelopeMode(source["envelope_animation"]),
   };
 }
 

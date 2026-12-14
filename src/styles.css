@@ -281,7 +281,8 @@
    The layers stand behind and in front of the page's card, which is the letter inside:
    back (50) < lid once open (51) < the card (52) < front flaps (53) < lid while closed (54) < seal (55). */
 html.envelope-shown { overflow: hidden; }
-.envelope-layer { position: fixed; inset: 0; overflow: hidden; }
+/* Each layer and the card are drawn on their own, so that phones and tablets move them as smoothly as a computer does. */
+.envelope-layer { position: fixed; inset: 0; overflow: hidden; will-change: transform, opacity; }
 .envelope-back { z-index: 50; background: linear-gradient(180deg, #39432d 0%, #48543a 62%); }
 .envelope-front { z-index: 53; pointer-events: none; }
 .envelope-lid { z-index: 54; overflow: visible; perspective: 1600px; pointer-events: none; }
@@ -315,17 +316,11 @@ html.envelope-shown { overflow: hidden; }
 .envelope-lid[data-opening="true"] { z-index: 51; }
 .envelope-back[data-opening="true"], .envelope-front[data-opening="true"], .envelope-lid[data-opening="true"] { transform: translateY(112%); opacity: 0; }
 /* The card of the page is the letter: low inside the closed envelope, then rising to its place. */
-.invitation-shell[data-sealed] > .invitation-card { z-index: 52; }
+.invitation-shell[data-sealed] > .invitation-card { z-index: 52; will-change: transform; }
 .invitation-shell[data-sealed="closed"] > .invitation-card { transform: translateY(42vh) scale(0.94); box-shadow: none; }
 .invitation-shell[data-sealed="opening"] > .invitation-card { transform: none; transition: transform 1.45s cubic-bezier(0.25, 0.6, 0.2, 1) 0.95s, box-shadow 0.6s ease 2.1s; }
 /* The card of the invitation stands in the middle of the page. */
 .invitation-shell > .invitation-card:not(.invitation-card-wide) { margin-block: auto; }
-@media (prefers-reduced-motion: reduce) {
-  .envelope-layer, .envelope-layer *, .invitation-shell[data-sealed] > .invitation-card { transition: none !important; animation: none !important; }
-  .invitation-shell[data-sealed] > .invitation-card { transform: none; }
-  .envelope-layer[data-opening="true"] { transform: none; opacity: 0; transition: opacity 0.3s ease !important; }
-  .envelope-lid[data-opening="true"] .envelope-top { transform: none; }
-}
 /* The menu of a phone or a tablet: a bar at the bottom of the screen, and a sheet for the other pages. */
 .space-tabs, .space-crest { display: none; }
 .space-anchor { scroll-margin-top: 12px; }

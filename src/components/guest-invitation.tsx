@@ -23,7 +23,7 @@ import { ProgrammeTimeline } from "./programme-timeline";
 import { spaceTitle } from "@/lib/site-description";
 import { SpaceCrest, SpaceTabs } from "./space-tabs";
 import { EnvelopeReveal } from "./envelope-reveal";
-import { disarmEnvelope, envelopeArmed } from "@/lib/envelope";
+import { envelopeDue, envelopeLikely, markEnvelopeOpened, readEnvelopeMode } from "@/lib/envelope";
 import garden from "@/assets/public-garden.asset.json";
 
 export type InvitationView = "card" | "space";
@@ -40,10 +40,10 @@ export function InvitationPage({
   const fetch = useServerFn(guestInvitation);
   const cache = useQueryClient();
   const [offline, setOffline] = useState<SeatingData | null>(null);
-  // Arriving by a personal link, the card is first a sealed envelope.
-  const [sealed, setSealed] = useState(
-    () => view === "card" && !groupId && !section && envelopeArmed(),
-  );
+  // The card may first be a sealed envelope: when, is the administrators' choice. Never over the
+  // guest space, a section, or an administrator's preview; and once opened, not again on this page.
+  const [opened, setOpened] = useState(false);
+  const enveloped = view === "card" && !groupId && !section && !opened;
   const query = useQuery({
     queryKey: ["guest-invitation", groupId ?? "own"],
     retry: false,
@@ -115,7 +115,7 @@ export function InvitationPage({
           {guestCopy.fr.waiting}
         </p>
         {/* Arriving by a link, the envelope is there from the first instant, closed. */}
-        {sealed && <EnvelopeReveal locale="fr" />}
+        {enveloped && envelopeLikely() && <EnvelopeReveal locale="fr" />}
       </main>
     );
   if (!query.data || query.error) return <PublicPostcard />;
@@ -126,15 +126,15 @@ export function InvitationPage({
       view={view}
       {...(section ? { section } : {})}
       preview={!!groupId}
-      {...(sealed
+      {...(enveloped && envelopeDue(readEnvelopeMode(query.data.settings.envelope))
         ? {
             // The envelope stands around the card: the card is the letter that comes out of it.
             envelope: (
               <EnvelopeReveal
                 locale={language === "en" || language === "ar" ? language : "fr"}
                 onOpened={() => {
-                  disarmEnvelope();
-                  setSealed(false);
+                  markEnvelopeOpened();
+                  setOpened(true);
                 }}
               />
             ),

@@ -20,6 +20,7 @@ import { SignInSettings } from "./admin-sign-in";
 import { ServiceStatus } from "./admin-status";
 import { MailIllustration, SiteDescriptionSettings, SiteIcon } from "./admin-site";
 import { linkTries } from "@/lib/short-link";
+import type { EnvelopeMode } from "@/lib/envelope";
 import {
   instantToZonedTime,
   mealCountLimit,
@@ -244,10 +245,64 @@ export function SettingsManager({
         <SiteDescriptionSettings data={data} />
         <SiteIcon data={data} />
         <MailIllustration data={data} />
+        <EnvelopeSetting data={data} act={act} busy={busy} />
         <MessageLinks data={data} act={act} busy={busy} />
         <SignInSettings data={data} act={act} busy={busy} />
       </div>
     </section>
+  );
+}
+
+const envelopeChoices: { value: EnvelopeMode; label: string; note: string }[] = [
+  {
+    value: "always",
+    label: "À chaque ouverture du faire-part",
+    note: "L’enveloppe cachetée s’affiche chaque fois que la page du faire-part est ouverte, y compris en y revenant depuis le menu.",
+  },
+  {
+    value: "first",
+    label: "Seulement la première fois",
+    note: "L’enveloppe s’affiche à la première ouverture du faire-part sur chaque appareil (téléphone, ordinateur), puis plus jamais sur cet appareil.",
+  },
+  {
+    value: "off",
+    label: "Jamais",
+    note: "Le faire-part s’affiche directement.",
+  },
+];
+
+/**
+ * When the invitation card arrives as a sealed envelope that the reader opens.
+ * Applied at once, for every guest. The administrators' own preview never
+ * shows the envelope.
+ */
+function EnvelopeSetting({ data, act, busy }: { data: ManagementData; act: Act; busy: boolean }) {
+  const { envelope } = readSettings(data.settings);
+  return (
+    <Panel title="Animation de l’enveloppe" icon={MailOpen}>
+      <div role="radiogroup" aria-label="Animation de l’enveloppe" className="grid gap-4">
+        {envelopeChoices.map((choice) => (
+          <label key={choice.value} className="flex items-start gap-3 text-sm">
+            <input
+              type="radio"
+              name="envelope-animation"
+              className="mt-1 size-4 accent-[var(--primary)]"
+              checked={envelope === choice.value}
+              disabled={busy}
+              onChange={() => void act({ kind: "settings", values: { envelope: choice.value } })}
+            />
+            <span>
+              {choice.label}
+              <span className="block text-xs text-muted-foreground">{choice.note}</span>
+            </span>
+          </label>
+        ))}
+        <p className="text-xs text-muted-foreground">
+          L’aperçu d’une invitation depuis l’administration ne montre jamais l’enveloppe. Pour la
+          revoir sur un appareil qui l’a déjà ouverte, choisissez « À chaque ouverture ».
+        </p>
+      </div>
+    </Panel>
   );
 }
 

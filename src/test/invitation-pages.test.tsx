@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { InvitationPage, PrivateInvitation } from "@/components/guest-invitation";
-import { armEnvelope, disarmEnvelope } from "@/lib/envelope";
+import { armEnvelope, disarmEnvelope, markEnvelopeOpened } from "@/lib/envelope";
 import { supabase } from "@/integrations/supabase/client";
 import { guestInvitation } from "@/lib/wedding.functions";
 import { SettingsManager } from "@/components/admin-settings";
@@ -129,31 +129,58 @@ describe("Private invitation card", () => {
     expect(calls.navigate).toHaveBeenCalledWith({ to: "/reponse" });
   });
 
-  it("is first a sealed envelope when a personal link opened it, and only then", async () => {
+  it("is first a sealed envelope, as often as the administrators chose", async () => {
     const auth = supabase.auth as unknown as Record<string, unknown>;
     auth["getUser"] = async () => ({ data: { user: { id: "viewer" } }, error: null });
     auth["getSession"] = async () => ({ data: { session: null } });
-    vi.mocked(guestInvitation).mockResolvedValue(invitation as never);
-    // Reached without a link: the card, and no envelope.
+    const withMode = (envelope: string) =>
+      vi
+        .mocked(guestInvitation)
+        .mockResolvedValue({
+          ...invitation,
+          settings: { ...invitation.settings, envelope },
+        } as never);
+    const card = () => screen.findByRole("button", { name: "Répondre à l’invitation" });
+    const envelope = () => screen.queryByRole("dialog", { name: "Ouvrir l’invitation" });
+    localStorage.clear();
+
+    // The first time only: shown on a device that never opened it...
+    withMode("first");
     page(<InvitationPage />);
-    expect(
-      await screen.findByRole("button", { name: "Répondre à l’invitation" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await card();
+    expect(envelope()).toBeInTheDocument();
     cleanup();
-    // A link armed it: the envelope covers the card, in the reader's language.
+    // ...and never again once it has, even arriving by a personal link.
+    markEnvelopeOpened();
     armEnvelope();
     page(<InvitationPage />);
-    expect(await screen.findByRole("dialog", { name: "Ouvrir l’invitation" })).toBeInTheDocument();
+    await card();
+    expect(envelope()).toBeNull();
+    cleanup();
+
+    // Every opening of the card: shown again on the same device.
+    withMode("always");
+    page(<InvitationPage />);
+    await card();
+    expect(envelope()).toBeInTheDocument();
     cleanup();
     // Never over the guest space, nor over an administrator's preview.
     page(<InvitationPage view="space" />);
     await screen.findByRole("navigation", { name: "Menu" });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(envelope()).toBeNull();
     cleanup();
     page(<InvitationPage groupId={group} />);
-    await screen.findByRole("button", { name: "Répondre à l’invitation" });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await card();
+    expect(envelope()).toBeNull();
+    cleanup();
+
+    // Switched off: the card at once, on a device that never saw the envelope.
+    localStorage.clear();
+    withMode("off");
+    page(<InvitationPage />);
+    await card();
+    expect(envelope()).toBeNull();
+    localStorage.clear();
     disarmEnvelope();
   });
 
