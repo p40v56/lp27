@@ -114,28 +114,33 @@ export function InvitationPage({
         <p role="status" className="font-display text-2xl">
           {guestCopy.fr.waiting}
         </p>
+        {/* Arriving by a link, the envelope is there from the first instant, closed. */}
+        {sealed && <EnvelopeReveal locale="fr" />}
       </main>
     );
   if (!query.data || query.error) return <PublicPostcard />;
   const language = query.data.recipient?.preferred_language ?? query.data.group.preferred_language;
   return (
-    <>
-      {sealed && (
-        <EnvelopeReveal
-          locale={language === "en" || language === "ar" ? language : "fr"}
-          onOpened={() => {
-            disarmEnvelope();
-            setSealed(false);
-          }}
-        />
-      )}
-      <PrivateInvitation
-        data={query.data}
-        view={view}
-        {...(section ? { section } : {})}
-        preview={!!groupId}
-      />
-    </>
+    <PrivateInvitation
+      data={query.data}
+      view={view}
+      {...(section ? { section } : {})}
+      preview={!!groupId}
+      {...(sealed
+        ? {
+            // The envelope stands around the card: the card is the letter that comes out of it.
+            envelope: (
+              <EnvelopeReveal
+                locale={language === "en" || language === "ar" ? language : "fr"}
+                onOpened={() => {
+                  disarmEnvelope();
+                  setSealed(false);
+                }}
+              />
+            ),
+          }
+        : {})}
+    />
   );
 }
 
@@ -149,6 +154,7 @@ function InvitationShell({
   wide = false,
   preview = false,
   tabs,
+  envelope,
   children,
 }: {
   locale: WeddingLocale;
@@ -157,6 +163,8 @@ function InvitationShell({
   preview?: boolean;
   /** The menu of a phone or a tablet, at the bottom of the screen; the language then moves into it. */
   tabs?: ReactNode;
+  /** The sealed envelope a personal link arrives as, in layers behind and in front of the card. */
+  envelope?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -173,6 +181,7 @@ function InvitationShell({
         {children}
       </div>
       {tabs}
+      {envelope}
     </main>
   );
 }
@@ -182,11 +191,13 @@ export function PrivateInvitation({
   section,
   view = "card",
   preview = false,
+  envelope,
 }: {
   data: InvitationData;
   section?: string;
   view?: InvitationView;
   preview?: boolean;
+  envelope?: ReactNode;
 }) {
   const cache = useQueryClient();
   const navigate = useNavigate();
@@ -388,6 +399,7 @@ export function PrivateInvitation({
         onLocale={changeLocale}
         preview={preview}
         tabs={tabs("card")}
+        {...(envelope ? { envelope } : {})}
       >
         <PrivatePostcard
           data={data}

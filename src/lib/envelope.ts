@@ -3,8 +3,8 @@
 // visit only: walking through the site afterwards never shows it again.
 const key = "wedding-envelope";
 
-/** How long the envelope takes to open, from the touch on its seal to the page. */
-export const envelopeDuration = 2300;
+/** How long the envelope takes to open, from the touch on its seal to the card standing alone. */
+export const envelopeDuration = 2900;
 
 export function armEnvelope() {
   try {

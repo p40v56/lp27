@@ -277,12 +277,19 @@
 .space-pages { min-height: 320px; }
 .space-pages > .wedding-section, .space-pages > div > .wedding-section:last-child { border-bottom: 0; }
 .space-end { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 28px; padding-top: 12px; border-top: 1px solid var(--stationery-gold); }
-/* The sealed envelope a personal link arrives as: four flaps of green paper, the monogram pressed in wax. */
+/* The sealed envelope a personal link arrives as: green paper in layers, the monogram pressed in wax.
+   The layers stand behind and in front of the page's card, which is the letter inside:
+   back (50) < lid once open (51) < the card (52) < front flaps (53) < lid while closed (54) < seal (55). */
 html.envelope-shown { overflow: hidden; }
-.envelope { position: fixed; inset: 0; z-index: 100; overflow: hidden; perspective: 1600px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.envelope-layer { position: fixed; inset: 0; overflow: hidden; }
+.envelope-back { z-index: 50; background: linear-gradient(180deg, #39432d 0%, #48543a 62%); }
+.envelope-front { z-index: 53; pointer-events: none; }
+.envelope-lid { z-index: 54; overflow: visible; perspective: 1600px; pointer-events: none; }
+.envelope { z-index: 55; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .envelope:focus { outline: none; }
-.envelope-body { position: absolute; inset: 0; transition: transform 0.95s cubic-bezier(0.6, 0, 0.85, 0.5) 1.3s; }
-.envelope-inside { position: absolute; inset: 0; background: linear-gradient(180deg, #3c4630 0%, #4a5639 60%); }
+.envelope[data-waiting="true"] { cursor: default; }
+/* Once the seal is broken the envelope goes down and fades, as the eye follows the card. */
+.envelope-back, .envelope-front, .envelope-lid { transition: transform 1.25s cubic-bezier(0.55, 0, 0.6, 1) 1.45s, opacity 0.7s ease 2s, z-index 0s linear 0.85s; }
 .envelope-flap { position: absolute; inset: 0; background-color: #57663f; }
 /* Paper grain, drawn once and laid over each flap. */
 .envelope-flap::after { content: ""; position: absolute; inset: 0; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.5 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E"); opacity: 0.22; mix-blend-mode: multiply; }
@@ -291,9 +298,9 @@ html.envelope-shown { overflow: hidden; }
 .envelope-lower, .envelope-top { position: absolute; inset: 0; }
 .envelope-lower { filter: drop-shadow(0 -2px 4px rgb(20 26 12 / 0.35)); }
 .envelope-flap-bottom { clip-path: polygon(0 100%, 50% 46%, 100% 100%); background-image: linear-gradient(0deg, #4f5d39, #60704a); }
-.envelope-top { transform-origin: 50% 0; filter: drop-shadow(0 4px 7px rgb(20 26 12 / 0.45)); transition: transform 1s cubic-bezier(0.5, 0, 0.2, 1) 0.3s; }
+.envelope-top { transform-origin: 50% 0; filter: drop-shadow(0 4px 7px rgb(20 26 12 / 0.45)); transition: transform 0.95s cubic-bezier(0.5, 0, 0.2, 1) 0.3s; }
 .envelope-flap-top { clip-path: polygon(0 0, 100% 0, 50% 54%); background-image: linear-gradient(180deg, #63734c, #56653f); }
-.envelope-seal { position: absolute; top: 53%; left: 50%; width: clamp(104px, 27vw, 136px); aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%; background: none; transform: translate(-50%, -50%); filter: drop-shadow(0 5px 8px rgb(20 26 12 / 0.45)); cursor: pointer; transition: transform 0.4s ease, opacity 0.4s ease; }
+.envelope-seal { position: absolute; top: 53%; left: 50%; width: clamp(104px, 27vw, 136px); aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%; background: none; transform: translate(-50%, -50%); filter: drop-shadow(0 5px 8px rgb(20 26 12 / 0.45)); cursor: inherit; transition: transform 0.4s ease, opacity 0.4s ease; }
 .envelope-seal svg { display: block; width: 100%; height: 100%; }
 .envelope-seal:focus-visible { outline: 2px solid #f3e8cf; outline-offset: 6px; }
 /* The monogram, pressed into the wax: its own shape in a darker cream, lit from above. */
@@ -303,12 +310,21 @@ html.envelope-shown { overflow: hidden; }
 .envelope[data-opening="true"] { cursor: default; pointer-events: none; }
 .envelope[data-opening="true"] .envelope-seal { transform: translate(-50%, -50%) scale(0.55); opacity: 0; }
 .envelope[data-opening="true"] .envelope-hint { opacity: 0; animation: none; }
-.envelope[data-opening="true"] .envelope-top { transform: rotateX(-178deg); }
-.envelope[data-opening="true"] .envelope-body { transform: translateY(104%); }
+.envelope-lid[data-opening="true"] .envelope-top { transform: rotateX(-178deg); }
+/* The lifted flap is the back of the envelope: the card comes out in front of it. */
+.envelope-lid[data-opening="true"] { z-index: 51; }
+.envelope-back[data-opening="true"], .envelope-front[data-opening="true"], .envelope-lid[data-opening="true"] { transform: translateY(112%); opacity: 0; }
+/* The card of the page is the letter: low inside the closed envelope, then rising to its place. */
+.invitation-shell[data-sealed] > .invitation-card { z-index: 52; }
+.invitation-shell[data-sealed="closed"] > .invitation-card { transform: translateY(42vh) scale(0.94); box-shadow: none; }
+.invitation-shell[data-sealed="opening"] > .invitation-card { transform: none; transition: transform 1.45s cubic-bezier(0.25, 0.6, 0.2, 1) 0.95s, box-shadow 0.6s ease 2.1s; }
+/* The card of the invitation stands in the middle of the page. */
+.invitation-shell > .invitation-card:not(.invitation-card-wide) { margin-block: auto; }
 @media (prefers-reduced-motion: reduce) {
-  .envelope, .envelope * { transition: none !important; animation: none !important; }
-  .envelope[data-opening="true"] { opacity: 0; transition: opacity 0.3s ease !important; }
-  .envelope[data-opening="true"] .envelope-top, .envelope[data-opening="true"] .envelope-body { transform: none; }
+  .envelope-layer, .envelope-layer *, .invitation-shell[data-sealed] > .invitation-card { transition: none !important; animation: none !important; }
+  .invitation-shell[data-sealed] > .invitation-card { transform: none; }
+  .envelope-layer[data-opening="true"] { transform: none; opacity: 0; transition: opacity 0.3s ease !important; }
+  .envelope-lid[data-opening="true"] .envelope-top { transform: none; }
 }
 /* The menu of a phone or a tablet: a bar at the bottom of the screen, and a sheet for the other pages. */
 .space-tabs, .space-crest { display: none; }

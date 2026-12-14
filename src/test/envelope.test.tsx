@@ -84,6 +84,37 @@ describe("The envelope a personal link arrives as", () => {
     expect(opened).toHaveBeenCalledOnce();
   });
 
+  it("tells the page's frame where it stands, so that the card is the letter that comes out", () => {
+    vi.useFakeTimers();
+    const { container, unmount } = render(
+      <main className="invitation-shell">
+        <div className="invitation-card">Carte</div>
+        <EnvelopeReveal locale="fr" onOpened={vi.fn()} />
+      </main>,
+    );
+    const shell = container.querySelector(".invitation-shell");
+    // Closed: the card waits inside. Opening: it is let out, in front of the lifted flap.
+    expect(shell).toHaveAttribute("data-sealed", "closed");
+    fireEvent.click(screen.getByRole("dialog"));
+    expect(shell).toHaveAttribute("data-sealed", "opening");
+    for (const layer of [".envelope-back", ".envelope-front", ".envelope-lid"])
+      expect(container.querySelector(layer)).toHaveAttribute("data-opening", "true");
+    unmount();
+    expect(shell).not.toHaveAttribute("data-sealed");
+  });
+
+  it("is only shown closed while the page loads: nothing to touch yet", () => {
+    vi.useFakeTimers();
+    const { container } = render(<EnvelopeReveal locale="fr" />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Touchez le cachet pour ouvrir")).toBeNull();
+    const envelope = container.querySelector(".envelope") as HTMLElement;
+    expect(envelope).toHaveAttribute("data-waiting", "true");
+    fireEvent.click(envelope);
+    expect(envelope).toHaveAttribute("data-opening", "false");
+    expect(document.documentElement).toHaveClass("envelope-shown");
+  });
+
   it("is forgotten without a trace when the page is left before it has opened", () => {
     vi.useFakeTimers();
     const opened = vi.fn();
