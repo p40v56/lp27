@@ -89,7 +89,6 @@ export function Memories({ data, locale }: { data: InvitationData; locale: Weddi
 
   return (
     <section id="photos" className="wedding-section memories-section scroll-mt-24">
-      <p className="section-kicker">❧</p>
       <h2 className="font-display text-4xl sm:text-5xl">{design.memories}</h2>
       <p className="mt-3 text-muted-foreground">{design.memoriesIntro}</p>
       <form onSubmit={share} className="mt-8 space-y-4">

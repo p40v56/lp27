@@ -6,6 +6,7 @@ import { useServerFn } from '@tanstack/react-start';
 import { useQueryClient } from '@tanstack/react-query';
 import { claimShortLink } from '@/lib/wedding.functions';
 import { linkTarget } from '@/lib/mail';
+import { armEnvelope } from '@/lib/envelope';
 import { supabase } from '@/integrations/supabase/client';
 import { PublicPostcard } from '@/components/public-postcard';
 import { Button } from '@/components/ui/button';
@@ -27,7 +28,10 @@ function ShortLink(){
    localStorage.removeItem('wedding-seating');await cache.cancelQueries();cache.clear();
    const {error}=await supabase.auth.setSession(session);if(error)throw error;
    // The link may name the page it was sent for ("#replies"): the reader lands there, signed in.
-   window.location.replace(linkTarget(window.location.hash));
+   const target=linkTarget(window.location.hash);
+   // A link to the card itself arrives as a sealed envelope, which the reader opens.
+   if(target==='/invitation')armEnvelope();
+   window.location.replace(target);
   }catch{if(active)setError(true);}})();
   return()=>{active=false;};
  },[group,code,claim,cache]);

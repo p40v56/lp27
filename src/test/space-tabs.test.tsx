@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { SpaceCrest, SpaceTabs } from "@/components/space-tabs";
-import { monogram } from "@/lib/monogram";
 
 vi.stubGlobal(
   "ResizeObserver",
@@ -29,23 +28,14 @@ const actions = () => ({
 });
 const bar = () => within(screen.getByRole("navigation", { name: "Menu" }));
 
-describe("The couple's initials", () => {
-  it("takes the first letter of each of two names", () => {
-    expect(monogram("Camille et Alex")).toEqual(["C", "A"]);
-    expect(monogram("élise & hugo")).toEqual(["É", "H"]);
-    expect(monogram("Camille and Alex")).toEqual(["C", "A"]);
-    expect(monogram("سمر و نبيل")).toEqual(["س", "ن"]);
-  });
-
-  it("gives nothing when the names are not two names", () => {
-    expect(monogram("")).toBeNull();
-    expect(monogram("Camille")).toBeNull();
-    expect(monogram("Camille, Alex et Sam et Lou")).toBeNull();
-    const { container } = render(<SpaceCrest names="Camille" />);
-    expect(container.querySelector(".space-crest-letters")).toBeNull();
-    cleanup();
-    const crest = render(<SpaceCrest names="Camille et Alex" />).container;
-    expect(crest.querySelector(".space-crest-letters")?.textContent).toBe("C&A");
+describe("The crest of the guest pages", () => {
+  it("is the site's monogram, the picture of the landing page, and nothing around it", () => {
+    const { container } = render(<SpaceCrest />);
+    const crest = container.querySelector("img.space-crest");
+    expect(crest).toHaveAttribute("src", expect.stringContaining("monogram"));
+    // Decoration only: the page's own title names it.
+    expect(crest).toHaveAttribute("alt", "");
+    expect(container.querySelector("svg")).toBeNull();
   });
 });
 

@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { PrivateInvitation } from "@/components/guest-invitation";
+import { InvitationPage, PrivateInvitation } from "@/components/guest-invitation";
+import { armEnvelope, disarmEnvelope } from "@/lib/envelope";
+import { supabase } from "@/integrations/supabase/client";
+import { guestInvitation } from "@/lib/wedding.functions";
 import { SettingsManager } from "@/components/admin-settings";
 import type { InvitationData, ManagementData } from "@/lib/wedding.functions";
 
@@ -124,6 +127,34 @@ describe("Private invitation card", () => {
     fireEvent.click(screen.getByRole("button", { name: "Répondre à l’invitation" }));
     // The guest space opens on its first page, the programme.
     expect(calls.navigate).toHaveBeenCalledWith({ to: "/reponse" });
+  });
+
+  it("is first a sealed envelope when a personal link opened it, and only then", async () => {
+    const auth = supabase.auth as unknown as Record<string, unknown>;
+    auth["getUser"] = async () => ({ data: { user: { id: "viewer" } }, error: null });
+    auth["getSession"] = async () => ({ data: { session: null } });
+    vi.mocked(guestInvitation).mockResolvedValue(invitation as never);
+    // Reached without a link: the card, and no envelope.
+    page(<InvitationPage />);
+    expect(
+      await screen.findByRole("button", { name: "Répondre à l’invitation" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    cleanup();
+    // A link armed it: the envelope covers the card, in the reader's language.
+    armEnvelope();
+    page(<InvitationPage />);
+    expect(await screen.findByRole("dialog", { name: "Ouvrir l’invitation" })).toBeInTheDocument();
+    cleanup();
+    // Never over the guest space, nor over an administrator's preview.
+    page(<InvitationPage view="space" />);
+    await screen.findByRole("navigation", { name: "Menu" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    cleanup();
+    page(<InvitationPage groupId={group} />);
+    await screen.findByRole("button", { name: "Répondre à l’invitation" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    disarmEnvelope();
   });
 
   it("carries the menu of a phone at the bottom of the card and of the guest space", async () => {

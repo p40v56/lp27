@@ -21,7 +21,9 @@ import { Seating, Memories, type SeatingData } from "./guest-extras";
 import { LanguageChoice } from "./language-choice";
 import { ProgrammeTimeline } from "./programme-timeline";
 import { spaceTitle } from "@/lib/site-description";
-import { SpaceCrest, SpaceTabs, Sprig } from "./space-tabs";
+import { SpaceCrest, SpaceTabs } from "./space-tabs";
+import { EnvelopeReveal } from "./envelope-reveal";
+import { disarmEnvelope, envelopeArmed } from "@/lib/envelope";
 import garden from "@/assets/public-garden.asset.json";
 
 export type InvitationView = "card" | "space";
@@ -38,6 +40,10 @@ export function InvitationPage({
   const fetch = useServerFn(guestInvitation);
   const cache = useQueryClient();
   const [offline, setOffline] = useState<SeatingData | null>(null);
+  // Arriving by a personal link, the card is first a sealed envelope.
+  const [sealed, setSealed] = useState(
+    () => view === "card" && !groupId && !section && envelopeArmed(),
+  );
   const query = useQuery({
     queryKey: ["guest-invitation", groupId ?? "own"],
     retry: false,
@@ -111,13 +117,25 @@ export function InvitationPage({
       </main>
     );
   if (!query.data || query.error) return <PublicPostcard />;
+  const language = query.data.recipient?.preferred_language ?? query.data.group.preferred_language;
   return (
-    <PrivateInvitation
-      data={query.data}
-      view={view}
-      {...(section ? { section } : {})}
-      preview={!!groupId}
-    />
+    <>
+      {sealed && (
+        <EnvelopeReveal
+          locale={language === "en" || language === "ar" ? language : "fr"}
+          onOpened={() => {
+            disarmEnvelope();
+            setSealed(false);
+          }}
+        />
+      )}
+      <PrivateInvitation
+        data={query.data}
+        view={view}
+        {...(section ? { section } : {})}
+        preview={!!groupId}
+      />
+    </>
   );
 }
 
@@ -152,12 +170,6 @@ function InvitationShell({
       <img className="invitation-shell-art" src={garden.url} alt="" />
       <LanguageChoice locale={locale} onChange={onLocale} />
       <div className={wide ? "invitation-card invitation-card-wide" : "invitation-card"}>
-        {tabs && wide && (
-          <>
-            <Sprig className="space-leaf space-leaf-top" />
-            <Sprig className="space-leaf space-leaf-bottom" />
-          </>
-        )}
         {children}
       </div>
       {tabs}
@@ -394,7 +406,7 @@ export function PrivateInvitation({
       preview={preview}
       tabs={tabs(page)}
     >
-      <SpaceCrest names={data.settings.coupleNames} />
+      <SpaceCrest />
       <div className="space-anchor" ref={top} />
       <div className="space-top">
         <Button variant="link" className="space-back" onClick={openCard}>
@@ -481,7 +493,6 @@ export function PrivateInvitation({
         )}
         {page === "playlist" && (
           <section id="playlist" className="wedding-section scroll-mt-24">
-            <p className="section-kicker">♫</p>
             <h2 className="font-display text-4xl sm:text-5xl">{design.music}</h2>
             <p className="mt-3 text-muted-foreground">{design.musicIntro}</p>
             <div className="mt-8 grid gap-8 lg:grid-cols-2">

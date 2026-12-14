@@ -462,7 +462,6 @@ export function Seating({ data, locale }: { data: SeatingData; locale: WeddingLo
 
   return (
     <section id="seating" className="wedding-section scroll-mt-24">
-      <p className="section-kicker">❧</p>
       <h2 className="font-display text-4xl sm:text-5xl">{copy.table}</h2>
       {!data.settings.seatingPublished ? (
         <p className="mt-6 border-l-2 border-stationery-gold pl-5 text-muted-foreground">

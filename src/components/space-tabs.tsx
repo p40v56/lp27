@@ -2,7 +2,7 @@ import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { CalendarDays, ChevronRight, CircleCheck, Ellipsis, LogOut, Mail, X } from "lucide-react";
 import { guestCopy } from "@/lib/guest-copy";
-import { monogram } from "@/lib/monogram";
+import monogram from "@/assets/monogram.png";
 import type { WeddingLocale } from "@/lib/wedding-copy";
 
 const languages = [
@@ -11,64 +11,12 @@ const languages = [
   ["ar", "عربي"],
 ] as const;
 
-/** An olive sprig, drawn for the site: a stem that rises to the right, and its leaves on either side. */
-export function Sprig({ className }: { className?: string }) {
-  // One leaf: an almond that starts on the stem and points away from it.
-  const leaf = "M0 0C5 -5.5 15 -6 23 0C15 6 5 5.5 0 0Z";
-  const along = [0, 1, 2, 3, 4, 5, 6];
-  return (
-    <svg viewBox="0 0 100 100" className={className} aria-hidden="true" focusable="false">
-      <path
-        d="M6 94C28 76 56 50 92 10"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-      />
-      {along.map((step) => {
-        const x = 14 + step * 11.5;
-        const y = 87 - step * 11.6;
-        // Leaves alternate: one above the stem, the next below.
-        const turn = step % 2 ? -8 : -84;
-        return (
-          <path
-            key={step}
-            d={leaf}
-            fill="currentColor"
-            opacity={0.55 + (step % 3) * 0.12}
-            transform={`translate(${x} ${y}) rotate(${turn})`}
-          />
-        );
-      })}
-      <path
-        d={leaf}
-        fill="currentColor"
-        opacity="0.7"
-        transform="translate(88 14) rotate(-48) scale(0.7)"
-      />
-    </svg>
-  );
-}
-
 /**
- * The small crest on top of the guest pages of a phone or a tablet: the
- * couple's two initials between two sprigs. Without two names, the sprigs alone.
+ * The crest on top of the guest pages of a phone or a tablet: the site's
+ * monogram, the same picture as on the landing page.
  */
-export function SpaceCrest({ names }: { names: string }) {
-  const letters = monogram(names);
-  return (
-    <div className="space-crest" aria-hidden="true">
-      <Sprig className="space-crest-sprig space-crest-sprig-start" />
-      {letters && (
-        <span className="space-crest-letters" dir="ltr">
-          {letters[0]}
-          <small>&amp;</small>
-          {letters[1]}
-        </span>
-      )}
-      <Sprig className="space-crest-sprig" />
-    </div>
-  );
+export function SpaceCrest() {
+  return <img className="space-crest" src={monogram} alt="" width={760} height={536} />;
 }
 
 /**

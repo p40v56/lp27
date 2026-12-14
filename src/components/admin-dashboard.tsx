@@ -28,7 +28,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import monogram from "@/assets/monogram.png";
-import oliveBranch from "@/assets/olive-branch.svg";
 import { adminOverview } from "@/lib/admin.functions";
 import { readSettings } from "@/lib/wedding-settings";
 import { AdminWeddingSuite, suiteTabs } from "@/components/admin-wedding-suite";
@@ -239,7 +238,6 @@ export function AdminDashboard({ email, signOut }: { email: string; signOut?: ()
       <main className="admin-page" data-page={tab}>
         {tab === "overview" ? (
           <>
-            <img className="admin-olive" src={oliveBranch} alt="" width={340} height={200} />
             <h1 className="admin-title">Le carnet du mariage</h1>
             <section className="admin-block">
               <h2 className="admin-heading">Les réponses</h2>

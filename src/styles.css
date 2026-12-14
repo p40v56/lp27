@@ -277,8 +277,41 @@
 .space-pages { min-height: 320px; }
 .space-pages > .wedding-section, .space-pages > div > .wedding-section:last-child { border-bottom: 0; }
 .space-end { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 28px; padding-top: 12px; border-top: 1px solid var(--stationery-gold); }
+/* The sealed envelope a personal link arrives as: four flaps of green paper, the monogram pressed in wax. */
+html.envelope-shown { overflow: hidden; }
+.envelope { position: fixed; inset: 0; z-index: 100; overflow: hidden; perspective: 1600px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.envelope:focus { outline: none; }
+.envelope-body { position: absolute; inset: 0; transition: transform 0.95s cubic-bezier(0.6, 0, 0.85, 0.5) 1.3s; }
+.envelope-inside { position: absolute; inset: 0; background: linear-gradient(180deg, #3c4630 0%, #4a5639 60%); }
+.envelope-flap { position: absolute; inset: 0; background-color: #57663f; }
+/* Paper grain, drawn once and laid over each flap. */
+.envelope-flap::after { content: ""; position: absolute; inset: 0; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.5 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E"); opacity: 0.22; mix-blend-mode: multiply; }
+.envelope-flap-left { clip-path: polygon(0 0, 50.4% 50%, 0 100%); background-image: linear-gradient(90deg, #4c5a37, #5b6a43); }
+.envelope-flap-right { clip-path: polygon(100% 0, 49.6% 50%, 100% 100%); background-image: linear-gradient(270deg, #4c5a37, #5b6a43); }
+.envelope-lower, .envelope-top { position: absolute; inset: 0; }
+.envelope-lower { filter: drop-shadow(0 -2px 4px rgb(20 26 12 / 0.35)); }
+.envelope-flap-bottom { clip-path: polygon(0 100%, 50% 46%, 100% 100%); background-image: linear-gradient(0deg, #4f5d39, #60704a); }
+.envelope-top { transform-origin: 50% 0; filter: drop-shadow(0 4px 7px rgb(20 26 12 / 0.45)); transition: transform 1s cubic-bezier(0.5, 0, 0.2, 1) 0.3s; }
+.envelope-flap-top { clip-path: polygon(0 0, 100% 0, 50% 54%); background-image: linear-gradient(180deg, #63734c, #56653f); }
+.envelope-seal { position: absolute; top: 53%; left: 50%; width: clamp(104px, 27vw, 136px); aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%; background: none; transform: translate(-50%, -50%); filter: drop-shadow(0 5px 8px rgb(20 26 12 / 0.45)); cursor: pointer; transition: transform 0.4s ease, opacity 0.4s ease; }
+.envelope-seal svg { display: block; width: 100%; height: 100%; }
+.envelope-seal:focus-visible { outline: 2px solid #f3e8cf; outline-offset: 6px; }
+/* The monogram, pressed into the wax: its own shape in a darker cream, lit from above. */
+.envelope-seal-mark { position: absolute; inset: 27% 22% 26%; background: #b39a69; -webkit-mask-size: contain; mask-size: contain; -webkit-mask-position: center; mask-position: center; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; filter: drop-shadow(0 1px 0 rgb(255 250 240 / 0.7)); }
+.envelope-hint { position: absolute; top: calc(53% + clamp(70px, 18vw, 90px)); inset-inline: 0; margin: 0; color: #efe4c8; font-family: var(--font-display); font-size: 17px; letter-spacing: 0.08em; text-align: center; text-shadow: 0 1px 2px rgb(20 26 12 / 0.5); animation: envelope-hint 2.4s ease-in-out infinite; transition: opacity 0.3s ease; }
+@keyframes envelope-hint { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+.envelope[data-opening="true"] { cursor: default; pointer-events: none; }
+.envelope[data-opening="true"] .envelope-seal { transform: translate(-50%, -50%) scale(0.55); opacity: 0; }
+.envelope[data-opening="true"] .envelope-hint { opacity: 0; animation: none; }
+.envelope[data-opening="true"] .envelope-top { transform: rotateX(-178deg); }
+.envelope[data-opening="true"] .envelope-body { transform: translateY(104%); }
+@media (prefers-reduced-motion: reduce) {
+  .envelope, .envelope * { transition: none !important; animation: none !important; }
+  .envelope[data-opening="true"] { opacity: 0; transition: opacity 0.3s ease !important; }
+  .envelope[data-opening="true"] .envelope-top, .envelope[data-opening="true"] .envelope-body { transform: none; }
+}
 /* The menu of a phone or a tablet: a bar at the bottom of the screen, and a sheet for the other pages. */
-.space-tabs, .space-crest, .space-leaf { display: none; }
+.space-tabs, .space-crest { display: none; }
 .space-anchor { scroll-margin-top: 12px; }
 .space-sheet-veil { position: fixed; inset: 0; z-index: 60; background: rgb(30 30 24 / 0.38); }
 .space-sheet { position: fixed; inset-inline: 0; bottom: 0; z-index: 61; max-height: 86svh; overflow-y: auto; padding: 26px 26px calc(22px + env(safe-area-inset-bottom)); border-top: 1px solid var(--stationery-gold); border-radius: 28px 28px 0 0; background: var(--invitation-paper); color: var(--invitation-ink); box-shadow: 0 -18px 50px rgb(0 0 0 / 0.22); font-family: var(--font-display); }
@@ -308,16 +341,8 @@
   .space-tab svg { width: 27px; height: 27px; stroke-width: 1.35; color: #5d6b3c; }
   .space-tab[aria-current="page"]::after, .space-tab[data-active="true"]::after { content: ""; position: absolute; inset-inline: 18%; bottom: 0; height: 3px; background: var(--stationery-gold); }
   .space-tab[aria-current="page"] { font-weight: 600; }
-  .space-crest { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 2px 0 6px; color: #7c8a52; }
-  .space-crest-sprig { width: 46px; height: 46px; transform: rotate(40deg); }
-  .space-crest-sprig-start { transform: scaleX(-1) rotate(40deg); }
-  .space-crest-letters { color: #5d6b3c; font-family: var(--font-display); font-size: 46px; font-style: italic; font-weight: 500; line-height: 1; letter-spacing: -0.02em; }
-  .space-crest-letters small { position: relative; top: 0.16em; margin-inline: 1px; font-size: 0.5em; }
-  .invitation-card-wide { overflow: hidden; overflow: clip; }
-  .space-leaf { display: block; position: absolute; z-index: 0; width: 132px; height: 132px; color: #8f9c66; opacity: 0.5; pointer-events: none; }
-  .space-leaf-top { top: -26px; right: -30px; transform: rotate(186deg); }
-  .space-leaf-bottom { bottom: -24px; left: -32px; transform: rotate(4deg); }
-  .invitation-card-wide > :not(.space-leaf) { position: relative; z-index: 1; }
+  /* The site's monogram on top of the guest pages, as on the landing page. */
+  .space-crest { display: block; width: 104px; height: auto; margin: 2px auto 12px; }
   /* The head of a page is centred, over a gold line. */
   .invitation-shell[data-tabs="true"] .programme-head { padding-bottom: 16px; border-bottom: 1px solid var(--stationery-gold); text-align: center; }
   /* On a narrow programme every drawing stands on the same side, the line between it and the text. */
@@ -581,13 +606,10 @@
 .admin-todo li > span { flex: 1; min-width: 200px; }
 .admin-todo li[data-done="true"] { color: var(--muted-foreground); }
 .admin-todo .admin-link { font-size: 18px; }
-/* The olive branch of the first page: a drawing over the paper, never under a line of text. */
-.admin-olive { position: absolute; top: -22px; inset-inline-end: 8px; width: clamp(260px, 24vw, 340px); height: auto; pointer-events: none; user-select: none; }
 /* A picture imported on a white ground takes the paper's colour instead of showing its edge. */
 .admin-shell img, :root:has(.admin-shell) [role="dialog"] img { mix-blend-mode: multiply; }
-.admin-shell .admin-monogram, .admin-shell .admin-olive { mix-blend-mode: normal; }
+.admin-shell .admin-monogram { mix-blend-mode: normal; }
 
-@media (max-width: 1279px) { .admin-olive { display: none; } }
 @media (max-width: 1023px) {
   .admin-shell { display: block; }
   .admin-top { margin-inline: 20px; padding-block: 12px; }
