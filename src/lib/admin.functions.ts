@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { adminCodeSenders } from "@/lib/admin-policy";
-import { allRows, codeSession, deliverEmail, deliverWhatsApp, networkErrorCode, whatsappConnected } from "@/lib/sending";
+import { allRows, codeSession, deliverEmail, deliverWhatsApp, guardedCode, mayAskCode, networkErrorCode, whatsappConnected } from "@/lib/sending";
 import { adminForNumber, codeTooSoon, phoneCodeBlock, phoneNumber } from "@/lib/sign-in";
 import { readSettings, templateLanguageFor } from "@/lib/wedding-settings";
 
@@ -99,6 +99,9 @@ export const requestAdminCode = createServerFn({ method: "POST" })
     if (settings.error && networkErrorCode(settings.error.message)) settings = await readSaved();
     if (settings.error) throw codeFault("la base de données", settings.error.message);
     const config = settings.data.values && typeof settings.data.values === "object" && !Array.isArray(settings.data.values) ? settings.data.values : {};
+    // Open to anyone, and each code is a message sent: requests are counted by address or number, and for the whole site.
+    const asked = "phone" in data ? phoneNumber(data.phone) : data.email;
+    if (asked && !(await mayAskCode(supabaseAdmin, `admin:${asked}`))) throw new Error("Trop de demandes de code. Réessayez dans une heure.");
     if ("phone" in data) {
       // By phone: the code goes on WhatsApp to the number an administrator recorded for themselves.
       const number = phoneNumber(data.phone);
@@ -164,7 +167,9 @@ export const verifyAdminPhoneCode = createServerFn({ method: "POST" })
     if (!userId) throw refused;
     const { data: account } = await supabaseAdmin.auth.admin.getUserById(userId);
     if (!account.user?.email) throw refused;
-    const session = await codeSession({ email: account.user.email, code: data.code, userId });
+    const email = account.user.email;
+    // A few wrong codes within the hour and the number waits.
+    const session = await guardedCode(supabaseAdmin, `admin:${number}`, () => codeSession({ email, code: data.code, userId }));
     if (!session) throw refused;
     return session;
   });

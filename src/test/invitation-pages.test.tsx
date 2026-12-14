@@ -26,7 +26,7 @@ vi.mock("@/lib/spotify.functions", () => ({ spotifyTrackSearch: vi.fn(), checkSp
 vi.mock("@/lib/wedding.functions", () => ({
   schedulerStatus: async () => ({ key: false, seenAt: null }),
   saveSiteDescription: vi.fn(),
-  saveMailImage: vi.fn(),
+  savePublicPicture: vi.fn(),
   sendTestCode: vi.fn(),
   guestInvitation: vi.fn(),
   updateGuestDetails: calls.details,
@@ -124,6 +124,31 @@ describe("Private invitation card", () => {
     fireEvent.click(screen.getByRole("button", { name: "Répondre à l’invitation" }));
     // The guest space opens on its first page, the programme.
     expect(calls.navigate).toHaveBeenCalledWith({ to: "/reponse" });
+  });
+
+  it("carries the menu of a phone at the bottom of the card and of the guest space", async () => {
+    const tabs = () => within(screen.getByRole("navigation", { name: "Menu" }));
+    page(<PrivateInvitation data={invitation} view="card" />);
+    expect(tabs().getByRole("button", { name: "Faire-part" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    // From the card, a tab opens the guest space on its page.
+    fireEvent.click(tabs().getByRole("button", { name: "Programme" }));
+    expect(calls.navigate).toHaveBeenCalledWith({ to: "/reponse", hash: "itinerary" });
+    cleanup();
+    window.location.hash = "";
+    const { container } = page(<PrivateInvitation data={invitation} view="space" />);
+    expect(container.querySelector(".invitation-shell")).toHaveAttribute("data-tabs", "true");
+    fireEvent.click(tabs().getByRole("button", { name: "Réponse" }));
+    await waitFor(() =>
+      expect(tabs().getByRole("button", { name: "Réponse" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      ),
+    );
+    expect(window.location.hash).toBe("#replies");
+    window.location.hash = "";
   });
 
   it("shows the guest space in the same framed card, with the way back", () => {

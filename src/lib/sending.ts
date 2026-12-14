@@ -35,7 +35,15 @@ import {
 import { recipientIdentityChanged } from "./invitation-input";
 import { whatsappParam, type DeliveryChange } from "./delivery-events";
 import type { WeddingLocale } from "./wedding-copy";
-import { groupSlug, linkPath, linkTries, shortCode, sortTries, tryName } from "./short-link";
+import {
+  attemptLimits,
+  groupSlug,
+  linkPath,
+  shortCode,
+  sortTries,
+  tryName,
+  type AttemptKind,
+} from "./short-link";
 import { mailImageUrl, readMailImage } from "./site-description";
 
 export type Client = SupabaseClient<Database>;
@@ -854,14 +862,25 @@ const sha256 = async (text: string) =>
 /** The fingerprint the database keeps of a personal link. */
 export const linkFingerprint = sha256;
 
-/** Where the wrong tries of short links are kept, in the private storage: one folder a group, one for all. */
-const triesFolder = (slug: string) => `system/link-tries/${slug ? `g-${slug}` : "all"}`;
+/**
+ * Where attempts are kept, in the private storage: one folder a key, one for
+ * all. Each attempt is an empty file named after the moment it was made; an
+ * address or a number is never written there, only its fingerprint.
+ */
+const attemptFolder = (kind: AttemptKind, key: string) =>
+  kind === "link"
+    ? `system/link-tries/${key ? `g-${key}` : "all"}`
+    : `system/tries-${kind}/${key ? `k-${key}` : "all"}`;
+
+/** The key an address or a number is counted under: a fingerprint, the same whatever its capitals. */
+export const attemptKey = async (value: string) =>
+  (await sha256(value.trim().toLowerCase())).slice(0, 32);
 
 async function countedTries(admin: Client, folder: string, now: number) {
   const listed = await admin.storage
     .from("wedding-private")
     .list(folder, { limit: 200, sortBy: { column: "name", order: "desc" } });
-  // A list that cannot be read counts as full: a short link is not opened on a guess.
+  // A list that cannot be read counts as full: nothing is opened on a guess.
   if (listed.error) return Number.POSITIVE_INFINITY;
   const { counted, expired } = sortTries(
     (listed.data ?? []).map((file) => file.name),
@@ -872,26 +891,67 @@ async function countedTries(admin: Client, folder: string, now: number) {
   return counted.length;
 }
 
-/** Too many wrong codes were tried within the hour, for this group or for the whole site: short links wait. */
-export async function linkTriesExceeded(admin: Client, slug: string, now = Date.now()) {
-  const [group, overall] = await Promise.all([
-    countedTries(admin, triesFolder(slug), now),
-    countedTries(admin, triesFolder(""), now),
+/** Too much was tried within the hour, for this key or for the whole site: the door waits. */
+export async function attemptsExceeded(
+  admin: Client,
+  kind: AttemptKind,
+  key: string,
+  now = Date.now(),
+) {
+  const [own, overall] = await Promise.all([
+    countedTries(admin, attemptFolder(kind, key), now),
+    countedTries(admin, attemptFolder(kind, ""), now),
   ]);
-  return group >= linkTries.perGroup || overall >= linkTries.overall;
+  return own >= attemptLimits[kind].perKey || overall >= attemptLimits[kind].overall;
 }
 
-/** Keeps a wrong try, so that codes cannot be tried one after the other. */
-export async function noteLinkTry(admin: Client, slug: string, now = Date.now()) {
+/** Keeps an attempt, so that codes cannot be asked for or tried one after the other. */
+export async function noteAttempt(admin: Client, kind: AttemptKind, key: string, now = Date.now()) {
   const salt = hex(crypto.getRandomValues(new Uint8Array(4)));
   const body = new Uint8Array(0);
   await Promise.all(
-    [triesFolder(slug), triesFolder("")].map((folder) =>
+    [attemptFolder(kind, key), attemptFolder(kind, "")].map((folder) =>
       admin.storage
         .from("wedding-private")
         .upload(`${folder}/${tryName(now, salt)}`, body, { contentType: "text/plain" }),
     ),
   );
+}
+
+/** Too many wrong codes were tried within the hour, for this group or for the whole site: short links wait. */
+export const linkTriesExceeded = (admin: Client, slug: string, now = Date.now()) =>
+  attemptsExceeded(admin, "link", slug, now);
+
+/** Keeps a wrong try, so that codes cannot be tried one after the other. */
+export const noteLinkTry = (admin: Client, slug: string, now = Date.now()) =>
+  noteAttempt(admin, "link", slug, now);
+
+/**
+ * A sign-in code is checked only while its address or number has tries left;
+ * a wrong one is counted. Null when the door waits or the code is wrong.
+ */
+export async function guardedCode<T>(
+  admin: Client,
+  identity: string,
+  check: () => Promise<T | null>,
+  now = Date.now(),
+): Promise<T | null> {
+  const key = await attemptKey(identity);
+  if (await attemptsExceeded(admin, "code", key, now)) return null;
+  const session = await check();
+  if (!session) await noteAttempt(admin, "code", key, now);
+  return session;
+}
+
+/**
+ * A sign-in code may be asked for: counts the request, known address or not,
+ * and says false once too many were made within the hour.
+ */
+export async function mayAskCode(admin: Client, identity: string, now = Date.now()) {
+  const key = await attemptKey(identity);
+  if (await attemptsExceeded(admin, "ask", key, now)) return false;
+  await noteAttempt(admin, "ask", key, now);
+  return true;
 }
 
 /**

@@ -21,6 +21,7 @@ import { Seating, Memories, type SeatingData } from "./guest-extras";
 import { LanguageChoice } from "./language-choice";
 import { ProgrammeTimeline } from "./programme-timeline";
 import { spaceTitle } from "@/lib/site-description";
+import { SpaceCrest, SpaceTabs, Sprig } from "./space-tabs";
 import garden from "@/assets/public-garden.asset.json";
 
 export type InvitationView = "card" | "space";
@@ -129,26 +130,37 @@ function InvitationShell({
   onLocale,
   wide = false,
   preview = false,
+  tabs,
   children,
 }: {
   locale: WeddingLocale;
   onLocale: (locale: WeddingLocale) => void;
   wide?: boolean;
   preview?: boolean;
+  /** The menu of a phone or a tablet, at the bottom of the screen; the language then moves into it. */
+  tabs?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <main
       className="invitation-shell"
       data-preview={preview}
+      data-tabs={!!tabs}
       dir={localeDirection(locale)}
       lang={locale}
     >
       <img className="invitation-shell-art" src={garden.url} alt="" />
       <LanguageChoice locale={locale} onChange={onLocale} />
       <div className={wide ? "invitation-card invitation-card-wide" : "invitation-card"}>
+        {tabs && wide && (
+          <>
+            <Sprig className="space-leaf space-leaf-top" />
+            <Sprig className="space-leaf space-leaf-bottom" />
+          </>
+        )}
         {children}
       </div>
+      {tabs}
     </main>
   );
 }
@@ -342,9 +354,29 @@ export function PrivateInvitation({
       </InvitationShell>
     );
 
+  // On a phone or a tablet the menu is a bar at the bottom of the screen, on the card as in the space.
+  const tabs = (shown: string) => (
+    <SpaceTabs
+      locale={locale}
+      current={shown}
+      menu={menu}
+      privacy={!preview && data.sections.some((s) => s.slug === "privacy")}
+      onCard={openCard}
+      onPage={(id) => (current === "space" ? openPage(id) : openSpace(id))}
+      onLocale={(value) => void changeLocale(value)}
+      onPrivacy={() => void navigate({ to: "/confidentialite" })}
+      {...(preview ? {} : { onSignOut: () => void signOut() })}
+    />
+  );
+
   if (current === "card")
     return (
-      <InvitationShell locale={locale} onLocale={changeLocale} preview={preview}>
+      <InvitationShell
+        locale={locale}
+        onLocale={changeLocale}
+        preview={preview}
+        tabs={tabs("card")}
+      >
         <PrivatePostcard
           data={data}
           locale={locale}
@@ -355,8 +387,16 @@ export function PrivateInvitation({
     );
 
   return (
-    <InvitationShell locale={locale} onLocale={changeLocale} wide preview={preview}>
-      <div className="space-top" ref={top}>
+    <InvitationShell
+      locale={locale}
+      onLocale={changeLocale}
+      wide
+      preview={preview}
+      tabs={tabs(page)}
+    >
+      <SpaceCrest names={data.settings.coupleNames} />
+      <div className="space-anchor" ref={top} />
+      <div className="space-top">
         <Button variant="link" className="space-back" onClick={openCard}>
           <ArrowLeft className="size-4 rtl:rotate-180" />
           {design.back}

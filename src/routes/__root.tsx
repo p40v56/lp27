@@ -13,6 +13,8 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { supabase } from "@/integrations/supabase/client";
+import { siteIconLinks } from "@/lib/site-description";
+import { siteInfoOnce } from "@/lib/site.functions";
 
 function NotFoundComponent() {
   return (
@@ -75,7 +77,8 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  head: () => ({
+  // The icon is the picture the administrators chose (else the thumbnail, else the neutral icon).
+  head: async () => ({
     // Replace these placeholders with the app's name and description when first building the app.
     // Each content route, / included, must still set its own head(). Never add og:image or
     // twitter:image here: every page without its own would inherit the root's preview image.
@@ -89,12 +92,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Great+Vibes&family=Cormorant+Garamond:wght@400;500;600;700&family=Oswald:wght@500;600&family=Source+Sans+3:wght@400;500;600&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Great+Vibes&family=Cormorant+Garamond:wght@400;500;600;700&family=Oswald:wght@500;600&family=Source+Sans+3:wght@400;500;600&display=swap",
+      },
       {
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      ...siteIconLinks(await siteInfoOnce()),
     ],
   }),
   shellComponent: RootShell,
@@ -121,15 +127,16 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(event => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       void router.invalidate();
       if (event === "SIGNED_OUT") {
         queryClient.setQueryData(["admin-identity"], null);
         queryClient.removeQueries({ queryKey: ["guest-invitation"] });
         localStorage.removeItem("wedding-seating");
-      }
-      else void queryClient.invalidateQueries();
+      } else void queryClient.invalidateQueries();
     });
     return () => subscription.unsubscribe();
   }, [queryClient, router]);

@@ -125,11 +125,19 @@ describe("E-mail to a guest", () => {
     ].map((piece) => mail.html.indexOf(piece));
     expect(order.every((at) => at > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    // Two parts side by side, which follow each other on a narrow screen.
+    // Two framed parts in one same row, so both frames take the whole height of the card;
+    // they follow each other on a narrow screen.
     expect(mail.html.match(/class="lp-col/g)).toHaveLength(2);
-    expect(mail.html).toContain("@media (max-width:620px){.lp-col{display:block!important");
+    expect(mail.html).toMatch(
+      /<\/td>(<td class="lp-gap"[^>]*>&nbsp;<\/td>){2}<td class="lp-col lp-art"/,
+    );
+    expect(mail.html).toContain(".lp-col{display:block!important");
+    // As wide as the mock-up: 800 px, the picture filling its frame.
+    expect(mail.html).toContain('width="800"');
+    expect(mail.html).toContain("max-width:800px");
+    expect(mail.html).toContain('width="378" style="display:block;width:100%;max-width:378px');
     // The picture is shown in an arch; a mailbox that does not round pictures shows it whole.
-    expect(mail.html).toContain("border-radius:300px 300px 0 0");
+    expect(mail.html).toContain("border-radius:400px 400px 0 0");
     expect(mail.text).toBe(
       [
         "Invitation au mariage",
@@ -153,6 +161,18 @@ describe("E-mail to a guest", () => {
     });
     expect(mail.html).not.toContain("<img");
     expect(mail.html.match(/class="lp-col/g)).toHaveLength(1);
+    expect(mail.html).toContain("max-width:440px");
+  });
+
+  it("writes a long name smaller, so that it keeps to two lines", () => {
+    const size = (title: string) =>
+      /class="lp-title" style="[^"]*font-size:(\d+)px/.exec(
+        composeMail({ ...base, kind: "invitation", locale: "fr", link: "https://lp27.fr/", title })
+          .html,
+      )?.[1];
+    expect(size("Famille Test")).toBe("44");
+    expect(size("Famille Philippe Exemple")).toBe("36");
+    expect(size("Famille de la Très Longue Lignée")).toBe("30");
   });
 
   it("writes a sign-in code large, without any button or link", () => {

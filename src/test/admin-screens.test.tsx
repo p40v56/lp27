@@ -14,7 +14,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: {} } }));
 vi.mock("@/lib/wedding.functions", () => ({
   schedulerStatus: async () => ({ key: false, seenAt: null }),
   saveSiteDescription: vi.fn(),
-  saveMailImage: calls.mailImage,
+  savePublicPicture: calls.mailImage,
   sendTestCode: vi.fn(),
   prepareMessage: calls.prepare,
   startSend: vi.fn(),
@@ -59,6 +59,7 @@ describe("The settings page", () => {
       "Spotify",
       "Visibilité du plan de table",
       "Description du site",
+      "Icône du site",
       "Illustration des e-mails",
       "Liens des messages",
       "Connexion : code par téléphone",
@@ -149,7 +150,9 @@ describe("The settings page", () => {
     calls.mailImage.mockResolvedValue({ path: "", type: "" });
     fireEvent.click(panel.getByRole("button", { name: "Retirer l’illustration" }));
     await vi.waitFor(() =>
-      expect(calls.mailImage).toHaveBeenCalledExactlyOnceWith({ data: { image: "remove" } }),
+      expect(calls.mailImage).toHaveBeenCalledExactlyOnceWith({
+        data: { which: "mail", image: "remove" },
+      }),
     );
     expect(await panel.findByText(/Illustration retirée/)).toBeInTheDocument();
     // A file that is not a picture is refused before anything is sent.
@@ -158,6 +161,25 @@ describe("The settings page", () => {
     });
     expect(await panel.findByText("Choisissez une image JPEG, PNG ou WebP.")).toBeInTheDocument();
     expect(calls.mailImage).toHaveBeenCalledOnce();
+  });
+
+  it("lets the icon of the site be chosen, the thumbnail standing in until then", async () => {
+    calls.mailImage.mockResolvedValue({ path: "", type: "" });
+    page(<SettingsManager data={data()} act={vi.fn()} busy={false} />);
+    const panel = within(screen.getByRole("region", { name: "Icône du site" }));
+    expect(
+      panel.getByText("Aucune icône choisie : la miniature du site est utilisée."),
+    ).toBeInTheDocument();
+    // A picture the browser cannot cut is sent as it is.
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "icone.png", { type: "image/png" });
+    fireEvent.change(panel.getByLabelText("Choisir l’icône du site"), {
+      target: { files: [file] },
+    });
+    await vi.waitFor(() => expect(calls.mailImage).toHaveBeenCalledOnce());
+    expect(calls.mailImage.mock.calls[0]?.[0]).toMatchObject({
+      data: { which: "icon", image: { type: "image/png" } },
+    });
+    expect(await panel.findByText("Icône enregistrée.")).toBeInTheDocument();
   });
 });
 

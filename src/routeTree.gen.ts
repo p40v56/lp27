@@ -17,6 +17,7 @@ import { Route as InvitationRouteImport } from './routes/invitation'
 import { Route as ReponseRouteImport } from './routes/reponse'
 import { Route as LienTokenRouteImport } from './routes/lien.$token'
 import { Route as ApiPublicMailImageRouteImport } from './routes/api/public/mail-image'
+import { Route as ApiPublicSiteIconRouteImport } from './routes/api/public/site-icon'
 import { Route as ApiPublicSiteImageRouteImport } from './routes/api/public/site-image'
 import { Route as InviteGroupCodeRouteImport } from './routes/invite.$group.$code'
 import { Route as ApiPublicHooksResendRouteImport } from './routes/api/public/hooks/resend'
@@ -63,6 +64,11 @@ const ApiPublicMailImageRoute = ApiPublicMailImageRouteImport.update({
   path: '/api/public/mail-image',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicSiteIconRoute = ApiPublicSiteIconRouteImport.update({
+  id: '/api/public/site-icon',
+  path: '/api/public/site-icon',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicSiteImageRoute = ApiPublicSiteImageRouteImport.update({
   id: '/api/public/site-image',
   path: '/api/public/site-image',
@@ -99,6 +105,7 @@ export interface FileRoutesByFullPath {
   '/reponse': typeof ReponseRoute
   '/lien/$token': typeof LienTokenRoute
   '/api/public/mail-image': typeof ApiPublicMailImageRoute
+  '/api/public/site-icon': typeof ApiPublicSiteIconRoute
   '/api/public/site-image': typeof ApiPublicSiteImageRoute
   '/invite/$group/$code': typeof InviteGroupCodeRoute
   '/api/public/hooks/resend': typeof ApiPublicHooksResendRoute
@@ -114,6 +121,7 @@ export interface FileRoutesByTo {
   '/reponse': typeof ReponseRoute
   '/lien/$token': typeof LienTokenRoute
   '/api/public/mail-image': typeof ApiPublicMailImageRoute
+  '/api/public/site-icon': typeof ApiPublicSiteIconRoute
   '/api/public/site-image': typeof ApiPublicSiteImageRoute
   '/invite/$group/$code': typeof InviteGroupCodeRoute
   '/api/public/hooks/resend': typeof ApiPublicHooksResendRoute
@@ -130,6 +138,7 @@ export interface FileRoutesById {
   '/reponse': typeof ReponseRoute
   '/lien/$token': typeof LienTokenRoute
   '/api/public/mail-image': typeof ApiPublicMailImageRoute
+  '/api/public/site-icon': typeof ApiPublicSiteIconRoute
   '/api/public/site-image': typeof ApiPublicSiteImageRoute
   '/invite/$group/$code': typeof InviteGroupCodeRoute
   '/api/public/hooks/resend': typeof ApiPublicHooksResendRoute
@@ -147,6 +156,7 @@ export interface FileRouteTypes {
     | '/reponse'
     | '/lien/$token'
     | '/api/public/mail-image'
+    | '/api/public/site-icon'
     | '/api/public/site-image'
     | '/invite/$group/$code'
     | '/api/public/hooks/resend'
@@ -162,6 +172,7 @@ export interface FileRouteTypes {
     | '/reponse'
     | '/lien/$token'
     | '/api/public/mail-image'
+    | '/api/public/site-icon'
     | '/api/public/site-image'
     | '/invite/$group/$code'
     | '/api/public/hooks/resend'
@@ -177,6 +188,7 @@ export interface FileRouteTypes {
     | '/reponse'
     | '/lien/$token'
     | '/api/public/mail-image'
+    | '/api/public/site-icon'
     | '/api/public/site-image'
     | '/invite/$group/$code'
     | '/api/public/hooks/resend'
@@ -193,6 +205,7 @@ export interface RootRouteChildren {
   ReponseRoute: typeof ReponseRoute
   LienTokenRoute: typeof LienTokenRoute
   ApiPublicMailImageRoute: typeof ApiPublicMailImageRoute
+  ApiPublicSiteIconRoute: typeof ApiPublicSiteIconRoute
   ApiPublicSiteImageRoute: typeof ApiPublicSiteImageRoute
   InviteGroupCodeRoute: typeof InviteGroupCodeRoute
   ApiPublicHooksResendRoute: typeof ApiPublicHooksResendRoute
@@ -258,6 +271,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicMailImageRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/site-icon': {
+      id: '/api/public/site-icon'
+      path: '/api/public/site-icon'
+      fullPath: '/api/public/site-icon'
+      preLoaderRoute: typeof ApiPublicSiteIconRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/site-image': {
       id: '/api/public/site-image'
       path: '/api/public/site-image'
@@ -305,6 +325,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReponseRoute: ReponseRoute,
   LienTokenRoute: LienTokenRoute,
   ApiPublicMailImageRoute: ApiPublicMailImageRoute,
+  ApiPublicSiteIconRoute: ApiPublicSiteIconRoute,
   ApiPublicSiteImageRoute: ApiPublicSiteImageRoute,
   InviteGroupCodeRoute: InviteGroupCodeRoute,
   ApiPublicHooksResendRoute: ApiPublicHooksResendRoute,

@@ -7,11 +7,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "./wedding-fields";
-import { saveMailImage, saveSiteDescription, type ManagementData } from "@/lib/wedding.functions";
 import {
-  mailImageUrl,
-  readMailImage,
+  savePublicPicture,
+  saveSiteDescription,
+  type ManagementData,
+} from "@/lib/wedding.functions";
+import {
+  publicPictureUrl,
+  readPublicPicture,
   readSiteDescription,
+  type PublicPicture,
   siteDescriptionLimit,
   siteImageTypes,
   siteImageUrl,
@@ -225,28 +230,101 @@ export function SiteDescriptionSettings({ data }: { data: ManagementData }) {
 }
 
 /**
- * The illustration every e-mail shows beside its text, in an arch on a green
- * panel. Saved as soon as it is chosen. A mailbox fetches it without any
- * session, long after the message left: like the thumbnail it is public, and
- * an e-mail already sent shows whichever picture is here when it is opened.
+ * A picture cut to the shape it is shown in, in the browser, before it is
+ * sent: the middle of the picture, at the wanted proportions. Null when the
+ * browser cannot do it; the picture is then sent as it is.
  */
-export function MailIllustration({ data }: { data: ManagementData }) {
-  const save = useServerFn(saveMailImage);
+async function cutPicture(
+  file: File,
+  shape: { ratio: number; width: number; type: "image/jpeg" | "image/png" },
+): Promise<{ type: SiteImageType; base64: string } | null> {
+  try {
+    if (typeof createImageBitmap !== "function") return null;
+    const source = await createImageBitmap(file);
+    const wide = source.width / source.height > shape.ratio;
+    const sw = wide ? source.height * shape.ratio : source.width;
+    const sh = wide ? source.height : source.width / shape.ratio;
+    const width = Math.round(Math.min(shape.width, sw));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = Math.round(width / shape.ratio);
+    const pen = canvas.getContext("2d");
+    if (!pen) return null;
+    pen.drawImage(
+      source,
+      (source.width - sw) / 2,
+      (source.height - sh) / 2,
+      sw,
+      sh,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
+    const [, base64 = ""] = canvas.toDataURL(shape.type, 0.9).split(",");
+    return base64 ? { type: shape.type, base64 } : null;
+  } catch {
+    return null;
+  }
+}
+
+const pictureWords = {
+  mail: {
+    title: "Illustration des e-mails",
+    note: "L’image montrée dans chaque e-mail, à côté du texte, dans une arche sur fond vert. Sans illustration, l’e-mail ne contient que le texte.",
+    help: "L’image est recadrée au format 4:5 (portrait) à l’enregistrement, centrée : une image déjà en place avant ce recadrage est à choisir de nouveau pour en profiter. JPEG, PNG ou WebP, 5 Mo au plus. Cette image est publique par nature : une messagerie la charge sans connexion. Certaines messageries n’arrondissent pas les images ou les masquent tant que le lecteur ne les affiche pas : le texte reste lisible sans elle.",
+    alt: "Illustration actuelle des e-mails",
+    none: "Aucune illustration pour le moment.",
+    pick: "Choisir l’illustration des e-mails",
+    choose: "Choisir une illustration",
+    change: "Changer l’illustration",
+    remove: "Retirer l’illustration",
+    saved: "Illustration enregistrée : les prochains e-mails la montrent.",
+    removed: "Illustration retirée : les e-mails déjà envoyés ne la montrent plus.",
+    shape: { ratio: 4 / 5, width: 900, type: "image/jpeg" },
+    shown: "aspect-[4/5] w-40 rounded-t-full border object-cover",
+  },
+  icon: {
+    title: "Icône du site",
+    note: "La petite image de l’onglet du navigateur, des favoris et de l’écran d’accueil d’un téléphone. Sans icône, la miniature du site est utilisée ; sans miniature, une icône neutre.",
+    help: "L’image est recadrée en carré à l’enregistrement, centrée : un motif simple se lit mieux en petit qu’une photo. JPEG, PNG ou WebP, 5 Mo au plus. Un navigateur garde une icône en mémoire : le changement peut n’apparaître qu’après un rechargement, parfois plus tard.",
+    alt: "Icône actuelle du site",
+    none: "Aucune icône choisie : la miniature du site est utilisée.",
+    pick: "Choisir l’icône du site",
+    choose: "Choisir une icône",
+    change: "Changer l’icône",
+    remove: "Retirer l’icône",
+    saved: "Icône enregistrée.",
+    removed: "Icône retirée : la miniature du site est utilisée.",
+    shape: { ratio: 1, width: 256, type: "image/png" },
+    shown: "size-16 rounded border object-cover",
+  },
+} as const;
+
+/**
+ * One of the two pictures anyone may fetch besides the thumbnail: the
+ * illustration every e-mail shows beside its text, or the icon of the site.
+ * Saved as soon as it is chosen, cut to its shape. Fetched without any
+ * session: like the thumbnail it is public.
+ */
+function PublicPictureSetting({ data, which }: { data: ManagementData; which: PublicPicture }) {
+  const save = useServerFn(savePublicPicture);
   const cache = useQueryClient();
-  const saved = readMailImage(data.settings);
+  const words = pictureWords[which];
+  const saved = readPublicPicture(data.settings, which);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [problem, setProblem] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const origin = typeof window === "undefined" ? "" : window.location.origin;
-  const shown = mailImageUrl(saved, origin);
+  const shown = publicPictureUrl(which, saved, origin);
 
   async function send(image: "remove" | { type: SiteImageType; base64: string }, done: string) {
     setBusy(true);
     setNote("");
     setProblem("");
     try {
-      await save({ data: { image } });
+      await save({ data: { which, image } });
       await cache.invalidateQueries({ queryKey: ["wedding-management"] });
       setNote(done);
     } catch (error) {
@@ -269,33 +347,21 @@ export function MailIllustration({ data }: { data: ManagementData }) {
       setProblem("Image trop volumineuse : 5 Mo maximum.");
       return;
     }
+    const cut = await cutPicture(chosen, words.shape);
     await send(
-      { type: chosen.type as SiteImageType, base64: await asBase64(chosen) },
-      "Illustration enregistrée : les prochains e-mails la montrent.",
+      cut ?? { type: chosen.type as SiteImageType, base64: await asBase64(chosen) },
+      words.saved,
     );
   }
 
   return (
-    <Panel
-      title="Illustration des e-mails"
-      icon={Mail}
-      note="L’image montrée dans chaque e-mail, à côté du texte, dans une arche sur fond vert. Sans illustration, l’e-mail ne contient que le texte."
-    >
+    <Panel title={words.title} icon={which === "mail" ? Mail : Globe} note={words.note}>
       <div className="grid gap-3">
-        <p className="max-w-2xl text-xs text-muted-foreground">
-          Format portrait conseillé, par exemple 600 × 900 px ; JPEG, PNG ou WebP, 5 Mo au plus.
-          Cette image est publique par nature : une messagerie la charge sans connexion. Certaines
-          messageries n’arrondissent pas les images ou les masquent tant que le lecteur ne les
-          affiche pas : le texte reste lisible sans elle.
-        </p>
+        <p className="max-w-2xl text-xs text-muted-foreground">{words.help}</p>
         {shown ? (
-          <img
-            src={shown}
-            alt="Illustration actuelle des e-mails"
-            className="aspect-[2/3] w-40 rounded-t-full border object-cover"
-          />
+          <img src={shown} alt={words.alt} className={words.shown} />
         ) : (
-          <p className="text-sm text-muted-foreground">Aucune illustration pour le moment.</p>
+          <p className="text-sm text-muted-foreground">{words.none}</p>
         )}
         <div className="flex flex-wrap items-center gap-3">
           <input
@@ -303,7 +369,7 @@ export function MailIllustration({ data }: { data: ManagementData }) {
             type="file"
             accept={siteImageTypes.join(",")}
             className="sr-only"
-            aria-label="Choisir l’illustration des e-mails"
+            aria-label={words.pick}
             onChange={(e) => void pick(e.target.files?.[0])}
           />
           <Button
@@ -313,22 +379,17 @@ export function MailIllustration({ data }: { data: ManagementData }) {
             onClick={() => file.current?.click()}
           >
             <ImagePlus />
-            {shown ? "Changer l’illustration" : "Choisir une illustration"}
+            {shown ? words.change : words.choose}
           </Button>
           {shown && (
             <Button
               type="button"
               variant="outline"
               disabled={busy}
-              onClick={() =>
-                void send(
-                  "remove",
-                  "Illustration retirée : les e-mails déjà envoyés ne la montrent plus.",
-                )
-              }
+              onClick={() => void send("remove", words.removed)}
             >
               <Trash2 />
-              Retirer l’illustration
+              {words.remove}
             </Button>
           )}
           {problem && (
@@ -346,3 +407,10 @@ export function MailIllustration({ data }: { data: ManagementData }) {
     </Panel>
   );
 }
+
+export const MailIllustration = ({ data }: { data: ManagementData }) => (
+  <PublicPictureSetting data={data} which="mail" />
+);
+export const SiteIcon = ({ data }: { data: ManagementData }) => (
+  <PublicPictureSetting data={data} which="icon" />
+);

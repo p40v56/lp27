@@ -21,6 +21,10 @@ import {
   issuePersonalToken,
   personalToken,
   shortLinkHolder,
+  guardedCode,
+  mayAskCode,
+  noteAttempt,
+  attemptKey,
   writeGuestContact,
   linkTriesExceeded,
   noteLinkTry,
@@ -36,7 +40,7 @@ import {
 } from "@/lib/notifications";
 import { readSettings, templateLanguageFor } from "@/lib/wedding-settings";
 import { everyone, writeStoredMessage } from "@/lib/message-spec";
-import { linkTries, shortCode } from "@/lib/short-link";
+import { attemptLimits, attemptWindow, linkTries, shortCode } from "@/lib/short-link";
 
 type Row = Record<string, unknown>;
 
@@ -1519,6 +1523,47 @@ describe("A recipient's personal link", () => {
     const later = now + linkTries.window + 10;
     expect(await shortLinkHolder(db, "famille-eloi-test", code, later)).toMatchObject({ id: "r1" });
     expect(files.size).toBe(0);
+  });
+
+  it("lets a few wrong sign-in codes through for an address, then waits, even for the right one", async () => {
+    const { db, files } = withStorage(world());
+    const now = 1_800_000_000_000;
+    const wrong = vi.fn(async () => null);
+    const right = vi.fn(async () => ({ access_token: "a", refresh_token: "r" }));
+    for (let i = 0; i < attemptLimits.code.perKey; i++)
+      expect(await guardedCode(db, "Camille@Example.com", wrong, now + i)).toBeNull();
+    expect(wrong).toHaveBeenCalledTimes(attemptLimits.code.perKey);
+    // The address is counted whatever its capitals, and never written where attempts are kept.
+    expect(await guardedCode(db, " camille@example.com ", right, now + 10)).toBeNull();
+    expect(right).not.toHaveBeenCalled();
+    expect([...files].join(" ")).not.toContain("camille");
+    expect([...files].every((path) => path.startsWith("system/tries-code/"))).toBe(true);
+    // Another address is not held back by it, and a right code leaves no trace.
+    const before = files.size;
+    expect(await guardedCode(db, "alex@example.com", right, now + 10)).toEqual({
+      access_token: "a",
+      refresh_token: "r",
+    });
+    expect(files.size).toBe(before);
+    // An hour later the address may try again.
+    expect(
+      await guardedCode(db, "camille@example.com", right, now + attemptWindow + 10),
+    ).not.toBeNull();
+  });
+
+  it("counts every code asked for, and stops sending past the limit of the hour", async () => {
+    const { db } = withStorage(world());
+    const now = 1_800_000_000_000;
+    for (let i = 0; i < attemptLimits.ask.perKey; i++)
+      expect(await mayAskCode(db, "+33612345678", now + i)).toBe(true);
+    expect(await mayAskCode(db, "+33612345678", now + 10)).toBe(false);
+    expect(await mayAskCode(db, "+33698765432", now + 10)).toBe(true);
+    expect(await mayAskCode(db, "+33612345678", now + attemptWindow + 10)).toBe(true);
+    // The whole site waits too once requests pile up across addresses.
+    const flood = withStorage(world());
+    for (let i = 0; i < attemptLimits.ask.overall; i++)
+      await noteAttempt(flood.db, "ask", await attemptKey(`x${i}@example.com`), now + i);
+    expect(await mayAskCode(flood.db, "nouveau@example.com", now + 100)).toBe(false);
   });
 
   it("waits for the whole site once wrong codes pile up across groups", async () => {

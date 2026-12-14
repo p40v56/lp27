@@ -67,6 +67,10 @@ export function GuestAccess({ locale }: { locale: WeddingLocale }) {
       setMessage(copy.unknown);
       return;
     }
+    if (result.status === "wait") {
+      setMessage(copy.tooMany);
+      return;
+    }
     if (result.status === "unavailable") {
       // The short reference tells whoever looks into it which part did not answer.
       setMessage(`${copy.unavailable} (${result.ref})`);

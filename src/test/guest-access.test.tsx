@@ -39,7 +39,7 @@ vi.mock("@/lib/wedding.functions", () => ({
   verifyGuestEmailCode: calls.verifyEmail,
   sendTestCode: calls.testCode,
   saveSiteDescription: vi.fn(),
-  saveMailImage: vi.fn(),
+  savePublicPicture: vi.fn(),
 }));
 vi.mock("@/lib/admin.functions", () => ({
   saveAdminPhone: calls.savePhone,
@@ -149,6 +149,16 @@ describe("Asking for a sign-in code", () => {
     });
     // The browser itself never checks a guest's code: the address may be a guest's own.
     expect(calls.verify).not.toHaveBeenCalled();
+  });
+
+  it("asks to wait when too many codes were asked for", async () => {
+    calls.request.mockResolvedValue({ status: "wait" });
+    page(<GuestAccess locale="fr" />);
+    await ask();
+    expect(
+      await screen.findByText("Trop de demandes pour le moment. Réessayez dans une heure."),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Code reçu par e-mail")).toBeNull();
   });
 
   it("still says when a code is wrong", async () => {

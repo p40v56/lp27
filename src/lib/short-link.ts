@@ -46,8 +46,28 @@ export function linkPath(input: { token: string; groupName: string; short: boole
   return code ? `invite/${groupSlug(input.groupName)}/${code}` : `lien/${input.token}`;
 }
 
+/**
+ * What is counted, and how much of it is let through in an hour: for one key
+ * (a group, an address, a number), and for the whole site. Past either, the
+ * door waits for the hour to pass.
+ *  - link: wrong codes of short links, by group;
+ *  - ask: sign-in codes asked for, by address or number (each one is a message sent);
+ *  - code: wrong sign-in codes, by address or number.
+ */
+export const attemptLimits = {
+  link: { perKey: 5, overall: 30 },
+  ask: { perKey: 5, overall: 60 },
+  code: { perKey: 5, overall: 100 },
+} as const;
+export type AttemptKind = keyof typeof attemptLimits;
+export const attemptWindow = 60 * 60 * 1000;
+
 /** How many wrong codes are let through in an hour: for one group, and for the whole site. */
-export const linkTries = { perGroup: 5, overall: 30, window: 60 * 60 * 1000 } as const;
+export const linkTries = {
+  perGroup: attemptLimits.link.perKey,
+  overall: attemptLimits.link.overall,
+  window: attemptWindow,
+} as const;
 
 /** The name a wrong try is kept under: when it happened, then a few characters so that two never collide. */
 export const tryName = (now: number, salt: string) => `${now}-${salt}`;
@@ -58,7 +78,7 @@ export function sortTries(names: string[], now: number) {
   const expired: string[] = [];
   for (const name of names) {
     const at = Number(name.split("-")[0]);
-    if (Number.isFinite(at) && at <= now && now - at < linkTries.window) counted.push(name);
+    if (Number.isFinite(at) && at <= now && now - at < attemptWindow) counted.push(name);
     else expired.push(name);
   }
   return { counted, expired };

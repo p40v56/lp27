@@ -89,7 +89,7 @@ export function InvitationCard({
         if (block.kind === "button")
           return (
             <div key={block.id} style={{ textAlign: side.text, marginTop: block.space }}>
-              <Button variant="link" className="postcard-rsvp" onClick={onReply}>
+              <Button className="postcard-rsvp" onClick={onReply}>
                 {fillCardText(typed, values, locale) || guestCopy[locale].replies}
                 <ArrowRight className="size-4 rtl:rotate-180" />
               </Button>

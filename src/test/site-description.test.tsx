@@ -10,6 +10,8 @@ import {
   siteImageUrl,
   mailImageUrl,
   readMailImage,
+  readPublicPicture,
+  siteIconLinks,
   sitePageDefaults,
   sitePages,
   spaceTitle,
@@ -24,7 +26,7 @@ const calls = vi.hoisted(() => ({ save: vi.fn(), scheduler: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/lib/wedding.functions", () => ({
   saveSiteDescription: calls.save,
-  saveMailImage: vi.fn(),
+  savePublicPicture: vi.fn(),
   schedulerStatus: calls.scheduler,
 }));
 
@@ -110,7 +112,9 @@ describe("What the site says of itself", () => {
     // One sentence written: it stands for every page.
     expect(new Set(Object.values(site.descriptions))).toEqual(new Set(["Bienvenue"]));
     expect(site.image).toBe("https://site.example/api/public/site-image?v=12345678");
-    expect(Object.keys(site).sort()).toEqual(["descriptions", "image", "titles"]);
+    expect(Object.keys(site).sort()).toEqual(["descriptions", "icon", "image", "titles"]);
+    // Without an icon of its own, the site takes its thumbnail as its icon.
+    expect(site.icon).toBe(site.image);
     expect(siteImageUrl({ image: "" }, "https://site.example")).toBe("");
   });
 
@@ -174,6 +178,45 @@ describe("The thumbnail as link previews ask for it", () => {
     expect(answer.headers.get("Cache-Control")).toBe("public, max-age=86400");
     expect([...new Uint8Array(await answer.arrayBuffer())]).toEqual([1, 2, 3]);
     expect(download).toHaveBeenCalledExactlyOnceWith(picture);
+  });
+
+  it("takes as its icon the picture chosen for it, else the thumbnail, else the neutral icon", async () => {
+    const icon = "icon/abcdef12-aaaa-4bbb-8ccc-1234567890ab";
+    const values = {
+      site_description: { image: picture, imageType: "image/png" },
+      site_icon: { path: icon, type: "image/png" },
+    };
+    const chosen = publicSite(
+      readSiteDescription(values),
+      "https://site.example",
+      readPublicPicture(values, "icon"),
+    );
+    expect(chosen.icon).toBe("https://site.example/api/public/site-icon?v=abcdef12");
+    expect(siteIconLinks(chosen)).toEqual([
+      { rel: "icon", href: chosen.icon },
+      { rel: "apple-touch-icon", href: chosen.icon },
+    ]);
+    // Nothing chosen at all: the icon that comes with the site, which names no one.
+    expect(siteIconLinks(defaultSite)).toEqual([
+      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "apple-touch-icon", href: "/favicon.ico" },
+    ]);
+    // Served at its own address, and only from the icons' folder.
+    const { access, download } = client(values, {
+      data: { arrayBuffer: async () => new Uint8Array([7]).buffer } as Blob,
+      error: null,
+    });
+    const answer = await handleSiteImage(access, "icon");
+    expect(answer.status).toBe(200);
+    expect(download).toHaveBeenCalledExactlyOnceWith(icon);
+    expect(readPublicPicture({ site_icon: { path: picture, type: "image/png" } }, "icon")).toEqual({
+      path: "",
+      type: "",
+    });
+    expect(readPublicPicture({ mail_image: { path: icon, type: "image/png" } }, "mail")).toEqual({
+      path: "",
+      type: "",
+    });
   });
 
   it("serves the illustration of the e-mails at its own address, and only that picture", async () => {

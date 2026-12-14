@@ -110,7 +110,7 @@ vi.mock("@/lib/spotify.functions", () => ({ spotifyTrackSearch: vi.fn(), checkSp
 vi.mock("@/lib/wedding.functions", () => ({
   schedulerStatus: async () => ({ key: false, seenAt: null }),
   saveSiteDescription: vi.fn(),
-  saveMailImage: vi.fn(),
+  savePublicPicture: vi.fn(),
   sendTestCode: vi.fn(),
   weddingManagement: () => Promise.resolve(management),
   manageWedding: calls.manage,

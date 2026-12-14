@@ -18,7 +18,7 @@ import { Field, Choice } from "./wedding-fields";
 import { SpotifyCheck } from "./admin-spotify";
 import { SignInSettings } from "./admin-sign-in";
 import { ServiceStatus } from "./admin-status";
-import { MailIllustration, SiteDescriptionSettings } from "./admin-site";
+import { MailIllustration, SiteDescriptionSettings, SiteIcon } from "./admin-site";
 import { linkTries } from "@/lib/short-link";
 import {
   instantToZonedTime,
@@ -242,6 +242,7 @@ export function SettingsManager({
       </form>
       <div className="admin-panel-stack mt-10">
         <SiteDescriptionSettings data={data} />
+        <SiteIcon data={data} />
         <MailIllustration data={data} />
         <MessageLinks data={data} act={act} busy={busy} />
         <SignInSettings data={data} act={act} busy={busy} />

@@ -368,12 +368,13 @@ const serif = "Georgia,'Times New Roman',serif";
 const sans = "Arial,Helvetica,sans-serif";
 
 /**
- * Every message of the site, in one design: a card in two parts. On the
- * reader's side of reading, the text: a small line, the name of the group
- * written large, the message, its button, the couple's signature and the note
- * about the link. On the other side, the illustration in an arch, on green.
- * Without an illustration the text stands alone. On a narrow screen the two
- * parts follow each other.
+ * Every message of the site, in one design: a card in two framed parts of the
+ * same height, 800 px wide. On the reader's side of reading, the text: a small
+ * line, the name of the group written large, the message, its button, the
+ * couple's signature and the note about the link. On the other side, the
+ * illustration in an arch, on green, as wide as its frame. Without an
+ * illustration the text stands alone. On a narrow screen the two parts follow
+ * each other.
  */
 export function composeMail(input: {
   kind: MailKind;
@@ -431,27 +432,35 @@ export function composeMail(input: {
   const closing = small
     ? `<p style="margin:22px 0 0;padding-top:14px;border-top:1px solid #d9cba6;font-family:${sans};font-size:11px;line-height:1.5;color:#55504a">${escapeHtml(small)}</p>`
     : "";
+  // The name is written smaller as it grows longer, so that it keeps to two lines.
+  const titleSize = title.length <= 18 ? 44 : title.length <= 26 ? 36 : 30;
+  const gap = (color: string) =>
+    `<td class="lp-gap" width="12" style="width:12px;background:${color};font-size:0;line-height:0">&nbsp;</td>`;
+  // The two framed parts are cells of one same row: each frame takes the whole height of the card.
   const text =
-    `<td class="lp-col" width="${input.image ? "46%" : "100%"}" valign="middle" style="padding:14px;background:${paper}">` +
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #d9cba6"><tr><td align="center" style="padding:28px 22px 22px;text-align:center;font-family:${serif};color:${ink}">` +
+    `<td class="lp-col lp-text" ${input.image ? 'width="344" ' : ""}valign="middle" align="center" style="padding:26px 22px 20px;border:1px solid #d9cba6;background:${paper};text-align:center;font-family:${serif};color:${ink}">` +
     `<p style="margin:0 0 10px;font-size:11px;letter-spacing:5px;color:${gold}">&mdash;&nbsp;&#9670;&nbsp;&mdash;</p>` +
-    `<p style="margin:0 0 14px;font-family:${sans};font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#6f6a55">${escapeHtml(kicker)}</p>` +
+    `<p style="margin:0 0 12px;font-family:${sans};font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#6f6a55">${escapeHtml(kicker)}</p>` +
     (title
-      ? `<p class="lp-title" style="margin:0 0 18px;font-size:38px;line-height:1.08;color:${ink}">${escapeHtml(title)}</p>`
+      ? `<p class="lp-title" style="margin:0 0 16px;font-size:${titleSize}px;line-height:1.05;color:${ink}">${escapeHtml(title)}</p>`
       : "") +
-    `${paragraphs || code}${missing}${action}${signature}${closing}</td></tr></table></td>`;
+    `${paragraphs || code}${missing}${action}${signature}${closing}</td>`;
   const art = input.image
-    ? `<td class="lp-col lp-art" width="54%" valign="middle" style="padding:14px;background:${green}">` +
-      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${gold}"><tr><td align="center" style="padding:28px 18px">` +
-      `<img src="${escapeHtml(input.image)}" alt="" width="290" style="display:block;width:100%;max-width:300px;height:auto;margin:0 auto;border:1px solid #c9b88a;border-radius:300px 300px 0 0">` +
-      `</td></tr></table></td>`
-    : "";
+    ? `${gap(paper)}${gap(green)}` +
+      `<td class="lp-col lp-art" width="408" valign="middle" align="center" style="padding:14px;border:1px solid ${gold};background:${green}">` +
+      `<img src="${escapeHtml(input.image)}" alt="" width="378" style="display:block;width:100%;max-width:378px;height:auto;margin:0 auto;border:1px solid #c9b88a;border-radius:400px 400px 0 0">` +
+      `</td>${gap(green)}`
+    : gap(paper);
+  const width = input.image ? 800 : 440;
+  const edge = input.image
+    ? `<tr class="lp-gap"><td colspan="3" height="12" style="height:12px;background:${paper};font-size:0;line-height:0">&nbsp;</td><td colspan="3" height="12" style="height:12px;background:${green};font-size:0;line-height:0">&nbsp;</td></tr>`
+    : `<tr class="lp-gap"><td colspan="3" height="12" style="height:12px;background:${paper};font-size:0;line-height:0">&nbsp;</td></tr>`;
   const html =
     `<!doctype html><html lang="${input.locale}" dir="${rtl ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-    `<style>@media (max-width:620px){.lp-col{display:block!important;width:100%!important;box-sizing:border-box!important}.lp-title{font-size:32px!important}}</style></head>` +
+    `<style>@media (max-width:620px){.lp-gap{display:none!important}.lp-col{display:block!important;width:auto!important;margin:12px!important}.lp-art{margin-top:0!important}.lp-title{font-size:32px!important}}</style></head>` +
     `<body style="margin:0;padding:0;background:#efe9dd">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#efe9dd"><tr><td align="center" style="padding:24px 12px">` +
-    `<table role="presentation" width="${input.image ? 700 : 420}" cellpadding="0" cellspacing="0" border="0" dir="${rtl ? "rtl" : "ltr"}" style="width:100%;max-width:${input.image ? 700 : 420}px;background:${paper};border-collapse:collapse"><tr>${text}${art}</tr></table>` +
+    `<table role="presentation" width="${width}" cellpadding="0" cellspacing="0" border="0" dir="${rtl ? "rtl" : "ltr"}" style="width:100%;max-width:${width}px;background:${paper};border-collapse:separate;border-spacing:0">${edge}<tr>${gap(paper)}${text}${art}</tr>${edge}</table>` +
     `<p style="margin:14px 0 0;font-family:${sans};font-size:11px;line-height:1.5;color:#8a837a">${escapeHtml(footer)}</p>` +
     `</td></tr></table></body></html>`;
   const plain = [

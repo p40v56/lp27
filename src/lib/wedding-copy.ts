@@ -32,6 +32,7 @@ export const weddingCopy = {
       "Cette adresse n’est pas reconnue. Utilisez l’adresse à laquelle vous avez reçu votre invitation.",
     unavailable:
       "L’envoi du code ne fonctionne pas pour le moment. Réessayez dans quelques minutes.",
+    tooMany: "Trop de demandes pour le moment. Réessayez dans une heure.",
     close: "Fermer",
     code: "Code reçu par e-mail",
     open: "Ouvrir mon invitation",
@@ -68,6 +69,7 @@ export const weddingCopy = {
     unknown:
       "This email address is not recognised. Use the address where you received your invitation.",
     unavailable: "Codes cannot be sent right now. Please try again in a few minutes.",
+    tooMany: "Too many requests for now. Please try again in an hour.",
     close: "Close",
     code: "Email code",
     open: "Open my invitation",
@@ -99,6 +101,7 @@ export const weddingCopy = {
     pending: "الدخول بعده مش مفتوح. الرموز بتصير متاحة بعد تجهيز إيميل الإرسال.",
     unknown: "هيدا الإيميل مش معروف. استعمل الإيميل يلي وصلتك عليه الدعوة.",
     unavailable: "ما عم نقدر نبعت الرمز هلّق. جرّبوا بعد كم دقيقة.",
+    tooMany: "في كتير طلبات هلّق. جرّبوا بعد ساعة.",
     close: "سكّر",
     code: "الرمز اللي وصلك بالإيميل",
     open: "افتح دعوتي",

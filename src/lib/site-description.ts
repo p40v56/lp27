@@ -130,26 +130,52 @@ export function readSiteDescription(values: unknown): SiteDescription {
   };
 }
 
-/** The illustration of the e-mails: where it is kept, or "" when the e-mails have none. */
-export type MailImage = { path: string; type: SiteImageType | "" };
-export const mailImagePath = /^mail\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/**
+ * The two other pictures anyone may fetch: the illustration of the e-mails and
+ * the icon of the site (the small picture of a browser tab). Each has its own
+ * folder in the private storage, its own setting and its own public address.
+ */
+export const publicPictures = {
+  mail: { setting: "mail_image", route: "mail-image" },
+  icon: { setting: "site_icon", route: "site-icon" },
+} as const;
+export type PublicPicture = keyof typeof publicPictures;
 
-/** Reads what was saved under "mail_image"; anything that is not understood is no illustration. */
-export function readMailImage(values: unknown): MailImage {
+/** Where such a picture is kept, or "" when there is none. */
+export type MailImage = { path: string; type: SiteImageType | "" };
+const pictureId = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+export const publicPicturePath = (which: PublicPicture) => new RegExp(`^${which}/${pictureId}$`);
+export const mailImagePath = publicPicturePath("mail");
+
+/** Reads what was saved for one of these pictures; anything that is not understood is no picture. */
+export function readPublicPicture(values: unknown, which: PublicPicture): MailImage {
   const all = values && typeof values === "object" ? (values as Record<string, unknown>) : {};
-  const saved = all["mail_image"];
+  const saved = all[publicPictures[which].setting];
   const raw = saved && typeof saved === "object" ? (saved as Record<string, unknown>) : {};
   const path =
-    typeof raw["path"] === "string" && mailImagePath.test(raw["path"]) ? raw["path"] : "";
+    typeof raw["path"] === "string" && publicPicturePath(which).test(raw["path"])
+      ? raw["path"]
+      : "";
   const type = siteImageTypes.find((kind) => kind === raw["type"]);
   return path && type ? { path, type } : { path: "", type: "" };
 }
 
+/** The address such a picture is served at; it changes with the picture. */
+export const publicPictureUrl = (
+  which: PublicPicture,
+  image: Pick<MailImage, "path">,
+  origin: string,
+) =>
+  image.path
+    ? `${origin}/api/public/${publicPictures[which].route}?v=${image.path.slice(which.length + 1, which.length + 9)}`
+    : "";
+
+/** Reads what was saved under "mail_image". */
+export const readMailImage = (values: unknown) => readPublicPicture(values, "mail");
+
 /** The address the e-mails' illustration is served at: an e-mail shows it long after it was sent. */
 export const mailImageUrl = (image: Pick<MailImage, "path">, origin: string) =>
-  image.path && origin
-    ? `${origin}/api/public/mail-image?v=${image.path.slice("mail/".length, "mail/".length + 8)}`
-    : "";
+  origin ? publicPictureUrl("mail", image, origin) : "";
 
 /** What anyone may read of the site: a title and a sentence for each page, and the thumbnail's address. */
 export type SiteInfo = {
@@ -157,6 +183,8 @@ export type SiteInfo = {
   descriptions: Record<SitePage, string>;
   /** The full address of the thumbnail, or "" when the site has none of its own. */
   image: string;
+  /** The address of the site's icon: the one chosen, else the thumbnail, else "". */
+  icon: string;
 };
 
 /** The address the thumbnail is served at; it changes with the picture, so previews do not keep an old one. */
@@ -165,14 +193,32 @@ export const siteImageUrl = (description: Pick<SiteDescription, "image">, origin
     ? `${origin}/api/public/site-image?v=${description.image.slice("site/".length, "site/".length + 8)}`
     : "";
 
-export function publicSite(description: SiteDescription, origin: string): SiteInfo {
+export function publicSite(
+  description: SiteDescription,
+  origin: string,
+  icon: Pick<MailImage, "path"> = { path: "" },
+): SiteInfo {
   const titles = {} as Record<SitePage, string>;
   const descriptions = {} as Record<SitePage, string>;
   for (const page of sitePages) {
     titles[page] = description.titles[page] || sitePageDefaults[page].title;
     descriptions[page] = description.description || sitePageDefaults[page].description;
   }
-  return { titles, descriptions, image: siteImageUrl(description, origin) };
+  const image = siteImageUrl(description, origin);
+  return { titles, descriptions, image, icon: publicPictureUrl("icon", icon, origin) || image };
+}
+
+/**
+ * The icon of the site, for the head of every page: the picture the
+ * administrators chose (or the thumbnail), else the neutral icon that comes
+ * with the site.
+ */
+export function siteIconLinks(site: Pick<SiteInfo, "icon">) {
+  const href = site.icon || "/favicon.ico";
+  return [
+    { rel: "icon", href, ...(site.icon ? {} : { type: "image/x-icon" }) },
+    { rel: "apple-touch-icon", href },
+  ];
 }
 
 /** What the site says of itself when nothing was written, or when it cannot be read. */

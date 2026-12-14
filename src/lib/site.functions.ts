@@ -1,5 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
-import { defaultSite, publicSite, readSiteDescription, type SiteInfo } from "./site-description";
+import {
+  defaultSite,
+  publicSite,
+  readPublicPicture,
+  readSiteDescription,
+  type SiteInfo,
+} from "./site-description";
 
 // Read on every page, signed in or not: kept for half a minute so that a visit
 // does not cost a question to the database each time.
@@ -9,7 +15,7 @@ export const forgetSiteInfo = () => {
 };
 
 /**
- * The titles, the sentence and the thumbnail of the site: the only part of the
+ * The titles, the sentence, the thumbnail and the icon of the site: the only part of the
  * settings anyone may read without signing in. Whatever goes wrong, the site
  * keeps its usual titles.
  */
@@ -24,7 +30,11 @@ export const siteInfo = createServerFn({ method: "GET" }).handler(async (): Prom
       .select("values")
       .maybeSingle();
     if (error) return defaultSite;
-    const site = publicSite(readSiteDescription(data?.values), origin);
+    const site = publicSite(
+      readSiteDescription(data?.values),
+      origin,
+      readPublicPicture(data?.values, "icon"),
+    );
     kept = { at: Date.now(), origin, site };
     return site;
   } catch {

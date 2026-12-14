@@ -8,12 +8,12 @@ import { isProgrammeFile, momentAddressLimit, momentBodyLimit, momentTitleLimit,
 import { plainText } from './rich-text';
 import { codeMailWords, composeMail, linkPages, mailLink, siteOrigin } from './mail';
 import { cardColors, cardFonts, cardLimits, readInvitationDesign, savedInvitationDesign } from './invitation-design';
-import { allRows, audiencePlan, readJobRun, checked, codeSession, deliverEmail, deliveryNote, networkErrorCode, deliverWhatsApp, emailBlock, issuePersonalToken, linkFingerprint, processSend, recipientAccount, required, senderLine, sendingStatus, shortLinkHolder, writeGuestContact, whatsappBlock, whatsappConnected, type Client } from './sending';
+import { allRows, audiencePlan, readJobRun, checked, codeSession, deliverEmail, deliveryNote, networkErrorCode, deliverWhatsApp, emailBlock, issuePersonalToken, linkFingerprint, processSend, recipientAccount, required, senderLine, sendingStatus, shortLinkHolder, writeGuestContact, guardedCode, mayAskCode, whatsappBlock, whatsappConnected, type Client } from './sending';
 import { codeTooSoon, phoneCodeBlock, phoneNumber, recipientForEmail, recipientForNumber } from './sign-in';
 import { groupSlugPattern, linkPath, shortCodePattern } from './short-link';
 import { dressImageLimit, driveDestination, driveMinutesLimit, drivesCredited, isSiteFile, pageTextLimit, placeLimit, readDressCode, readDrives, readTravel, shortTextLimit, stayDrive, stayLimit, validDressImage, validPageId, validStanding, validTravelImage, validWebsite } from './site-pages';
 import { fillDrives } from './travel-drives';
-import { mailImageUrl, readMailImage, readSiteDescription, siteDescriptionLimit, siteImageTypes, sitePages, siteTitleLimit } from './site-description';
+import { mailImageUrl, publicPictures, readMailImage, readPublicPicture, readSiteDescription, siteDescriptionLimit, siteImageTypes, sitePages, siteTitleLimit } from './site-description';
 import { forgetSiteInfo } from './site.functions';
 import { composedRow, messageLocales, replyFilters, textFor, type MessageTexts } from './message-spec';
 import { invitationInput, recipientIdentityChanged } from './invitation-input';
@@ -604,27 +604,28 @@ export const saveSiteDescription = createServerFn({method:'POST'}).middleware([r
    return readSiteDescription({site_description:{titles,description:data.description,image,imageType}});
  });
 
-// The illustration shown in every e-mail, beside its text. A mailbox fetches it long after the message left and
-// without any session: like the thumbnail, it is public by nature and saved apart, by its own function.
-export const saveMailImage = createServerFn({method:'POST'}).middleware([requireSupabaseAuth])
- .inputValidator((input:unknown)=>z.object({image:z.union([z.literal('remove'),z.object({type:z.enum(siteImageTypes),base64:z.string().max(7*1024*1024)})])}).parse(input))
+// The two pictures anyone may fetch besides the thumbnail: the illustration shown in every e-mail, and the icon of
+// the site. A mailbox or a browser fetches them without any session: they are public by nature and saved apart.
+export const savePublicPicture = createServerFn({method:'POST'}).middleware([requireSupabaseAuth])
+ .inputValidator((input:unknown)=>z.object({which:z.enum(['mail','icon']),image:z.union([z.literal('remove'),z.object({type:z.enum(siteImageTypes),base64:z.string().max(7*1024*1024)})])}).parse(input))
  .handler(async({data,context})=>{
    const c=context.supabase;await assertAdmin(c);
-   const before=readMailImage(await readValues(c));
+   const before=readPublicPicture(await readValues(c),data.which);
    const {supabaseAdmin}=await import('@/integrations/supabase/client.server');
    let next:{path:string;type:string}={path:'',type:''};
    if(data.image!=='remove') {
      const {bytes,genuine}=pictureBytes(data.image.type,data.image.base64);
      if(!bytes.length||bytes.length>programmeImageLimit) throw new Error('Image trop volumineuse : 5 Mo maximum.');
      if(!genuine) throw new Error('Le fichier ne correspond pas à une image JPEG, PNG ou WebP.');
-     next={path:`mail/${crypto.randomUUID()}`,type:data.image.type};
+     next={path:`${data.which}/${crypto.randomUUID()}`,type:data.image.type};
      checked(await supabaseAdmin.storage.from('wedding-private').upload(next.path,bytes,{contentType:next.type}));
    }
    // The settings are read again just before writing: another change made meanwhile is kept.
-   checked(await c.from('wedding_settings').update({values:{...valuesObject(await readValues(c)),mail_image:next}}).eq('id',true));
+   checked(await c.from('wedding_settings').update({values:data.which==='mail'?{...valuesObject(await readValues(c)),mail_image:next}:{...valuesObject(await readValues(c)),site_icon:next}}).eq('id',true));
    // One picture at a time: the e-mails already sent show the new one, or none once it is removed.
    if(before.path&&before.path!==next.path) await supabaseAdmin.storage.from('wedding-private').remove([before.path]);
-   return readMailImage({mail_image:next});
+   if(data.which==='icon') forgetSiteInfo();
+   return readPublicPicture({[publicPictures[data.which].setting]:next},data.which);
  });
 
 // Sends a made-up code with the template of the sign-in codes, to prove that WhatsApp accepts it:
@@ -890,6 +891,11 @@ export const requestGuestCode=createServerFn({method:'POST'})
    if(saved.error) return unavailable('base',saved.error.message);
    const settings=saved.data.values;
    const config=settings&&typeof settings==='object'&&!Array.isArray(settings)?settings:{};
+   // This form is open to anyone and each code is a message sent: requests are counted by address or number, and
+   // for the whole site. Past the limit of the hour, nothing is sent and the visitor is asked to wait.
+   const asked='phone' in data?phoneNumber(data.phone):data.email;
+   try { if(asked&&!await mayAskCode(supabaseAdmin,asked)) return {status:'wait' as const}; }
+   catch(error) { return unavailable('base',error instanceof Error?error.message:undefined); }
    if('phone' in data) {
      const number=phoneNumber(data.phone);
      if(!number) return {status:'invalid' as const};
@@ -949,9 +955,12 @@ export const verifyGuestEmailCode=createServerFn({method:'POST'})
  .handler(async({data})=>{
    const refused=new Error('Code incorrect ou expiré.');
    const {supabaseAdmin}=await import('@/integrations/supabase/client.server');
-   const holder=await recipientOfEmail(supabaseAdmin,data.email.trim().toLowerCase());
+   const address=data.email.trim().toLowerCase();
+   const holder=await recipientOfEmail(supabaseAdmin,address);
    if(!holder?.user_id) throw refused;
-   const session=await codeSession({email:holder.sign_in_email,code:data.code,userId:holder.user_id});
+   const account={email:holder.sign_in_email,userId:holder.user_id};
+   // A few wrong codes within the hour and the address waits: six digits are not guessed one after the other.
+   const session=await guardedCode(supabaseAdmin,address,()=>codeSession({...account,code:data.code}));
    if(!session) throw refused;
    return session;
  });
@@ -968,7 +977,9 @@ export const verifyGuestPhoneCode=createServerFn({method:'POST'})
    if(phoneCodeBlock(readSettings(saved?.values),whatsappConnected())) throw refused;
    const holder=await recipientOfNumber(supabaseAdmin,number);
    if(!holder?.user_id) throw refused;
-   const session=await codeSession({email:holder.sign_in_email,code:data.code,userId:holder.user_id});
+   const account={email:holder.sign_in_email,userId:holder.user_id};
+   // A few wrong codes within the hour and the number waits: six digits are not guessed one after the other.
+   const session=await guardedCode(supabaseAdmin,number,()=>codeSession({...account,code:data.code}));
    if(!session) throw refused;
    return session;
  });
